@@ -1,0 +1,17 @@
+{
+  "name": "agent-studio",
+  "owner": {
+    "name": "Marcus Boni",
+    "url": "https://github.com/Marcus-Boni"
+  },
+  "metadata": {
+    "description": "Watch your subagents work on a live 3D stage: real progress, alerts, a timeline and a recap of every job."
+  },
+  "plugins": [
+    {
+      "name": "agent-studio",
+      "source": "./",
+      "description": "Watch your subagents work on a live 3D stage: real progress, alerts, a timeline and a recap of every job."
+    }
+  ]
+}

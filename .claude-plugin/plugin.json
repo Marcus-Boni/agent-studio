@@ -1,0 +1,67 @@
+{
+  "name": "agent-studio",
+  "version": "1.0.0",
+  "description": "Watch your subagents work on a live 3D stage: real progress, alerts, a timeline and a recap of every job.",
+  "author": {
+    "name": "Marcus Boni",
+    "url": "https://github.com/Marcus-Boni"
+  },
+  "homepage": "https://github.com/Marcus-Boni/agent-studio",
+  "repository": "https://github.com/Marcus-Boni/agent-studio",
+  "types": "./types/index.d.ts",
+  "keywords": [
+    "subagents",
+    "agents",
+    "workflow",
+    "progress",
+    "timeline",
+    "visualization",
+    "3d",
+    "panel"
+  ],
+  "license": "MIT",
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Language",
+      "description": "auto follows Claude Code's language setting, then the system's",
+      "default": "auto",
+      "options": [
+        "auto",
+        "en",
+        "pt",
+        "es"
+      ]
+    },
+    "autoOpen": {
+      "type": "string",
+      "title": "Open by itself",
+      "description": "Opens the studio when the first agent of a session starts",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "notify": {
+      "type": "string",
+      "title": "Notify when a job ends",
+      "description": "Sends one notification when every agent has finished",
+      "default": "off",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "reports": {
+      "type": "string",
+      "title": "Ask agents to report progress",
+      "description": "Adds one line to each agent's instructions so it reports its steps. Off, only agents with a to-do list of their own show a bar",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    }
+  }
+}
