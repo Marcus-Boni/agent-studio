@@ -18,8 +18,19 @@ export type Use = { name: string; input: unknown }
 /** Calls about a to-do list: they move the progress bar and are not work of their own. */
 const isWork = (use: Use): boolean => !/^(TodoWrite|Task(Create|Update|List|Get)|mcp__ccd_turn__.*|mcp__savvy-progress__.*|mcp__agent-studio__.*)$/.test(use.name)
 
+// What comes before the command that matters: a change of folder, variables, wrappers.
+const PREAMBLE = /^(?:(?:cd|pushd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;|\n)|(?:export\s+)?\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s;&]*)(?:\s*(?:&&|;)|\s+(?=\S))|\$\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^;\n]*)[;\n]|#[^\n]*\n|&\s|(?:rtk(?:\s+proxy)?|time|timeout\s+\S+)\s)\s*/
+
+/** The command itself, its program named without folder or extension. */
+const commandOf = (text: string): string => {
+  let rest = text.slice(0, 2000)
+  while (PREAMBLE.test(rest)) rest = rest.replace(PREAMBLE, '')
+  const line = (rest.trim() || text).split('\n')[0] ?? ''
+  return line.replace(/^(?:"([^"]+)"|'([^']+)'|(\S+))/, (_, a, b, c) => base(a ?? b ?? c).replace(/\.(cmd|exe|ps1)$/i, ''))
+}
+
 /** A tool call as the kind of work it is and on what. */
-export const stepOf = ({ name, input }: Use): Pick<Step, 'act' | 'what'> => {
+export const stepOf = ({ name, input }: Use): Pick<Step, 'act' | 'what' | 'said'> => {
   const args = (input ?? {}) as Record<string, unknown>
   const arg = (key: string): string => (typeof args[key] === 'string' ? args[key] : '').trim()
   const say = (act: Act, what: string) => ({ act, what: what.replace(/\s+/g, ' ').slice(0, 80).trim() })
@@ -35,7 +46,7 @@ export const stepOf = ({ name, input }: Use): Pick<Step, 'act' | 'what'> => {
       return say('edit', base(arg('file_path') || arg('notebook_path')))
     case 'Bash':
     case 'PowerShell':
-      return say('run', arg('command').replace(/^cd\s+("[^"]*"|\S+)\s*(&&|;)\s*/, '').replace(/^rtk\s+/, '').split('\n')[0] ?? '')
+      return { ...say('run', commandOf(arg('command'))), ...(arg('description') && { said: arg('description').slice(0, 120) }) }
     case 'WebFetch':
       return say('web', host(arg('url')))
     case 'WebSearch':
@@ -93,10 +104,10 @@ export const ended = (a: Agent, isAnswer: boolean, answer: string, at: number): 
 }
 
 /** What it is doing now: the call under way, or thinking between calls. */
-export const doing = (step: Step | undefined): Pick<Step, 'act' | 'what'> =>
-  !step || step.endedAt !== undefined ? { act: 'think', what: '' } : { act: step.act, what: step.what }
+export const doing = (step: Step | undefined): Pick<Step, 'act' | 'what' | 'said'> =>
+  !step || step.endedAt !== undefined ? { act: 'think', what: '' } : step
 
-export const tell = (step: Pick<Step, 'act' | 'what'>, w: Words): string => `${w.acts[step.act]} ${step.what}`.trim()
+export const tell = (step: Pick<Step, 'act' | 'what' | 'said'>, w: Words): string => step.said ?? `${w.acts[step.act]} ${step.what}`.trim()
 
 // ---------------------------------------------------------------------------
 // Progress, from what an agent itself says of its to-do list.

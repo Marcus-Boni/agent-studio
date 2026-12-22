@@ -340,3 +340,14 @@ export const portrait = (costume: Costume, status: Status, size: number, isCalm:
     `<foreignObject width="40" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><i style="transform:translate(20px,27px)"><i class="tilt">${model}</i></i></div></foreignObject></svg>`
   )
 }
+
+/** A picture of nothing, for a button over the stage: the app writes the name of one that holds nothing it can paint. */
+export const clear = (w: number, h: number): string => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`
+
+/** A bar for work whose end nobody knows: a light goes along it, and nothing fills up. */
+export const sweep = (color: string, w: number, h: number, isCalm: boolean): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 100 1" preserveAspectRatio="none">` +
+  `<defs><linearGradient id="s"><stop stop-color="${color}" stop-opacity="0"/><stop offset=".5" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>` +
+  `<rect width="100" height="1" fill="${color}" opacity=".33"/>` +
+  (isCalm ? '' : '<style>.s{animation:s 2.4s cubic-bezier(.45,0,.55,1) infinite}@keyframes s{from{transform:translateX(-40px)}to{transform:translateX(100px)}}</style><rect class="s" width="40" height="1" fill="url(#s)"/>') +
+  '</svg>'

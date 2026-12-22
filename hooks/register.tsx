@@ -10,7 +10,7 @@ import {
 } from './crew'
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { MAX_ISLANDS, closeUp, hits, layout, portrait, scene } from './scene'
+import { MAX_ISLANDS, clear, closeUp, hits, layout, portrait, scene, sweep } from './scene'
 import type { Actor, Camera, Spot } from './scene'
 import { REPORT, WORDS, kilo, langOf, money, span } from './words'
 import type { Lang, Words } from './words'
@@ -372,10 +372,11 @@ export const register: Register = (on, options) => {
       const role = w.roles[a.costume]
       if (!agent) return { about: `${role} · ${w.states[a.status]}`, time: '' }
       const steps = a.status === 'running' ? progressOf(agent, runs) : undefined
+      const acts = Object.values(agent.acts).reduce((sum, n) => sum + n, 0)
       const often = a.status === 'running' && !steps ? usual(usualOf, agent.type) : undefined
       return {
         about: [role, a.chip?.text ?? w.states[a.status], ...(often ? [w.usual(time(often))] : [])].join(' · '),
-        time: [...(steps ? [`${steps.done}/${steps.total}`] : []), time((agent.endedAt ?? at) - agent.startedAt)].join(' · '),
+        time: [...(steps ? [`${steps.done}/${steps.total}`] : a.status === 'running' && acts ? [w.actions(acts)] : []), time((agent.endedAt ?? at) - agent.startedAt)].join(' · '),
       }
     }
 
@@ -434,22 +435,26 @@ export const register: Register = (on, options) => {
     )
     if (e.props.placement === 'widget' && hasStage) return picture()
 
-    // Buttons with nothing in them, laid over the islands: a press on one goes to it.
+    // Buttons that hold a clear picture, laid over the islands: a press on one goes to it.
     // Only in the app, whose boxes take the picture's size; the list below does the same everywhere.
     const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
     const cover = target !== undefined ? [{ height: 100, cells: [{ id: '', width: 100 }] }] : hits([HUB, ...actors.map(a => a.id)], wide, tall)
     const heights = slices(cover.map(line => line.height / 100))
+    const ghost = (name: string, across: number, down: number) => {
+      const [width, height] = [Math.max(1, Math.round(across)), Math.max(1, Math.round(down))]
+      return <Svg source={clear(width, height)} alt={name} width={width} height={height} />
+    }
     const pressable = e.surface === 'desktop' && (
       <Box position="absolute" top={0} left={0} width="100%" height="100%" flexDirection="column">
         {cover.map((line, i) => {
           const widths = slices(line.cells.map(cell => cell.width / 100))
           return (
             <Box width="100%" height={heights[i] ?? '0%'} flexShrink={0}>
-              {line.cells.map(({ id }, k) =>
+              {line.cells.map(({ id, width }, k) =>
                 id === undefined || (id && !nameOf.has(id)) ? <Box width={widths[k] ?? '0%'} flexShrink={0} /> : (
                   <Box width={widths[k] ?? '0%'} height="100%" flexShrink={0}>
                     <Button key={`isle-${id || 'all'}`} plain label={nameOf.get(id) ?? w.showAll} onPress={lookAt(id || undefined)}>
-                      <Box width={200} />
+                      {ghost(nameOf.get(id) ?? w.showAll, (wide * width) / 100, (tall * line.height) / 100)}
                     </Button>
                   </Box>
                 ),
@@ -477,6 +482,8 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const segment = Math.max(8, Math.floor(wide / Math.max(1, actors.length)) - 4)
+
     const isTimeline = seen.tab === 'timeline'
     const origin = Math.min(...list.map(a => a.startedAt))
     const horizon = Math.max(1, Math.max(...list.map(a => a.endedAt ?? at)) - origin)
@@ -497,7 +504,13 @@ export const register: Register = (on, options) => {
 
         {actors.length > 0 && (
           <Box key="progress" width="100%" gap="xs">
-            {actors.map(a => <Box flexGrow={1} minWidth={0}>{bar(a, 0.3)}</Box>)}
+            {actors.map(a => (
+              <Box width={percent(1 / actors.length)} flexGrow={1} flexShrink={1} minWidth={0}>
+                {hasStage && a.status === 'running' && a.progress === undefined
+                  ? <Svg source={sweep(ACCENT[a.costume], segment, 6, isCalm)} alt={row(a).about} width={segment} height={6} />
+                  : bar(a, 0.3)}
+              </Box>
+            ))}
           </Box>
         )}
 

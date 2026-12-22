@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import type { Agent, Task } from '../types'
 import { costumeOf } from './cast'
 import type { Costume } from './cast'
-import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, flowOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, touched, usual, working } from './crew'
+import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, flowOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
 import { MAX_ISLANDS, hits, layout, scene } from './scene'
 import type { Actor } from './scene'
@@ -67,6 +67,10 @@ const spawn = ($: Engine, description: string, subagentType = 'Explore', parentA
 const finish = ($: Engine, agentId: string | undefined, reason = 'answer') =>
   $.turn.complete({ ...(agentId && { agentId }), reason, answer: 'Found three files.', durationMs: 1, isAborted: false, turnId: 't' } as never)
 const edit = (file_path: string): Call => ({ name: 'Edit', input: { file_path } })
+
+/** The stage's picture, told from the small ones around it. */
+const stageOf = async (ui: { findAll: (what: { type: 'Svg' }) => Promise<{ props: Record<string, unknown> }[]> }): Promise<string> =>
+  (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source)).find(svg => svg.includes('id="sky"')) ?? 'no stage'
 
 test('an agent is followed from its start to its answer', async ($, on) => {
   const { seen, step, clock } = engine(on)
@@ -187,7 +191,7 @@ test('a permission prompt raises a hand while it is up, and only then', async ($
   await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
   expect(await label()).toBe('Fix the deploy: Dev · needs your OK')
   expect(await ui.find({ key: 'alert-a1' })).toBeDefined()
-  expect(String((await ui.find({ type: 'Svg' }))?.props.source)).toContain('class="chip hot"')
+  expect(await stageOf(ui)).toContain('class="chip hot"')
   await $.session.state({ status: 'busy' })
   expect(await label()).toContain('running docker compose up')
   expect(await ui.find({ key: 'alert-a1' })).toBeUndefined()
@@ -246,6 +250,50 @@ test('the demo does not count as the panel having opened for an agent', async ($
   const before = seen.opened.length
   await spawn($, 'Map payments')
   expect(seen.opened.length).toBe(before + 1)
+})
+
+test('a button over an island holds a picture, or the app writes its name on the stage', async ($, on) => {
+  engine(on)
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(pane('desktop'))
+  const isHeld = async (key: string) => JSON.stringify((await ui.find({ key }))?.children ?? []).includes('"Svg"')
+  expect(await isHeld('isle-hub')).toBe(true)
+  expect(await isHeld('isle-a1')).toBe(true)
+  await ui.press({ key: 'isle-a1' })
+  expect(await isHeld('isle-all')).toBe(true)
+  await ui.unmount()
+})
+
+test('a command is told in the words it came with, else without its preamble', async ($, on) => {
+  const run = (command: string, description?: string) => stepOf({ name: 'Bash', input: { command, ...(description && { description }) } })
+  expect(tell(run('pnpm.cmd exec vitest', 'Runs the report tests'), en)).toBe('Runs the report tests')
+  expect(tell(run('pnpm.cmd exec vitest'), en)).toBe('running pnpm exec vitest')
+  expect(run('WT="C:/a b/c"\ncd "$WT" && pnpm.cmd exec tsc --noEmit').what).toBe('pnpm exec tsc --noEmit')
+  expect(run("export A=1; B='x y' node a.js").what).toBe('node a.js')
+  expect(run('$r = "C:\\x"; Get-ChildItem $r').what).toBe('Get-ChildItem $r')
+  expect(run('"C:/Program Files/node/node.exe" a.js').what).toBe('node a.js')
+  expect(run('timeout 60 npm test').what).toBe('npm test')
+  // Nothing but a preamble is still something.
+  expect(run('A=1').what).toBe('A=1')
+  const { step } = engine(on)
+  await spawn($, 'Map payments')
+  await step($, 'a1', [{ name: 'Bash', input: { command: 'x', description: 'Runs the report tests' } }])
+  const ui = await $.ui.mount(pane('desktop'))
+  expect((await ui.find({ key: 'agent-a1' }))?.props.label).toBe('Map payments: Explorer · Runs the report tests')
+  await ui.unmount()
+})
+
+test('one that reports no steps shows how much it did, and a bar that claims nothing', async ($, on) => {
+  const { step } = engine(on)
+  await spawn($, 'Map payments')
+  await step($, 'a1', [{ name: 'Read', input: { file_path: 'a.ts' } }, { name: 'Read', input: { file_path: 'b.ts' } }])
+  const ui = await $.ui.mount(pane('desktop'))
+  expect(await ui.find({ type: 'Text', text: /^2 actions · 0s$/ })).toBeDefined()
+  const bar = async () => JSON.stringify((await ui.find({ key: 'progress' }))?.children ?? [])
+  expect(await bar()).toContain('"Svg"')
+  await $.tool.call({ tool: 'mcp__agent-studio__progress', done: 1, total: 2, tool_use_id: 'p', agentId: 'a1' } as never)
+  expect(await bar()).not.toContain('"Svg"')
+  await ui.unmount()
 })
 
 test('stuck, looping and colliding agents are told apart from busy ones', () => {
@@ -339,7 +387,7 @@ test('the maestro alone goes from its tool to thinking, then rests', async ($, o
   const { step, clock } = engine(on)
   await step($, undefined, [{ name: 'Bash', input: { command: 'npm test' } }])
   const ui = await $.ui.mount(pane('desktop'))
-  const picture = async () => String((await ui.find({ type: 'Svg' }))?.props.source)
+  const picture = async () => await stageOf(ui)
   expect(await picture()).toContain('running npm test')
   await step($, undefined)
   await clock.advance(6000)
@@ -353,7 +401,9 @@ test('less motion asked for: the pictures stand still', async ($, on) => {
   engine(on, { settings: { prefersReducedMotion: true } })
   await spawn($, 'Map payments')
   const ui = await $.ui.mount(pane('desktop'))
-  for (const svg of await ui.findAll({ type: 'Svg' })) expect(String(svg.props.source)).toContain('*{animation:none!important}')
+  const moving = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source)).filter(svg => svg.includes('@keyframes'))
+  expect(moving.length).toBeGreaterThan(0)
+  for (const svg of moving) expect(svg).toContain('*{animation:none!important}')
   await ui.unmount()
 })
 
@@ -411,7 +461,7 @@ test('what only ticks does not draw the stage again', async ($, on) => {
   const ui = await $.ui.mount(pane('desktop'))
   const pictures = new Set<unknown>()
   for (let s = 0; s < 20; s++) {
-    pictures.add((await ui.find({ type: 'Svg' }))?.props.source)
+    pictures.add((await stageOf(ui)))
     await clock.advance(1000)
   }
   expect(pictures.size).toBe(1)

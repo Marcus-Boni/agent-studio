@@ -1,7 +1,7 @@
 export type Act = 'read' | 'search' | 'edit' | 'run' | 'web' | 'agent' | 'tool' | 'think'
 
-/** One tool call: what kind of work it is and on what, worded only when drawn. */
-export type Step = { act: Act; what: string; at: number; endedAt?: number }
+/** One tool call: what kind of work it is and on what, worded only when drawn; `said` is how the agent itself put it. */
+export type Step = { act: Act; what: string; said?: string; at: number; endedAt?: number }
 
 /** An item of a to-do list, the agent's or the main conversation's. */
 export type Task = { id?: string; text: string; status: 'pending' | 'in_progress' | 'completed' }

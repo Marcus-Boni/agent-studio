@@ -31,7 +31,7 @@ Then:
 
 ## What you get
 
-- **Real progress.** Each agent reports its own steps ("3 of 5, checking the tests"). One that reports nothing gets no percentage, never a made-up one; after three runs of its type you see how long it usually takes.
+- **Real progress.** Each agent reports its own steps ("3 of 5, checking the tests"). One that reports nothing shows how many actions it took and gets no percentage, never a made-up one; after three runs of its type you see how long it usually takes.
 - **Alerts that matter.** An agent waiting for your permission raises its claw, and a card at the top of the panel says so. The same goes for one that went quiet for 4 minutes, one that made the same call 4 times in a row, and two that changed the same file.
 - **A camera.** Click an island, or an agent in the list, to look closer: task, context used, cost, its to-do list, last steps, files changed, final answer, and a button that opens its chat. "Follow the action" does the walking for you.
 - **A timeline.** Who worked when, side by side, colored by looking, editing and running.
