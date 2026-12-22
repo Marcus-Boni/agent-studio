@@ -11,7 +11,8 @@ import {
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
 import { MAX_ISLANDS, clear, closeUp, hits, layout, portrait, scene, sweep } from './scene'
-import type { Actor, Camera, Spot } from './scene'
+import type { Actor, Camera, Hit, Spot } from './scene'
+import { YAW, yawAt } from './voxel'
 import { REPORT, WORDS, kilo, langOf, money, span, when } from './words'
 import type { Lang, Words } from './words'
 
@@ -302,8 +303,7 @@ type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; 
 const stages = new Map<number, Stage>()
 const DOING_MS = 4000
 
-const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor['chip']; ratio: number }, isBusy: boolean, focus: string | undefined, isCalm: boolean, at: number): string => {
-  const isLive = isBusy || actors.some(a => a.status === 'running')
+const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor['chip']; ratio: number }, isLive: boolean, focus: string | undefined, isCalm: boolean, at: number): string => {
   const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
   const who = JSON.stringify([tall, isLive, isCalm, focus, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
   const what = JSON.stringify([maestro, actors.map(a => [a.chip, a.progress])])
@@ -497,9 +497,10 @@ export const register: Register = (on, options) => {
       : boss.isBusy ? { icon: doing(boss.step).act, text: tell(doing(boss.step), w) }
       : undefined
     const maestro = { ...(chip && { chip }), ratio: total ? share / total : boss.plan.length ? doneOf(boss.plan) / boss.plan.length : 0 }
+    const isLive = boss.isBusy || actors.some(a => a.status === 'running')
     const picture = () => (
       <Svg
-        source={stage(wide, tall, actors, maestro, boss.isBusy, target, isCalm, at)}
+        source={stage(wide, tall, actors, maestro, isLive, target, isCalm, at)}
         alt={`${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`}
         width={wide}
         height={tall}
@@ -510,31 +511,26 @@ export const register: Register = (on, options) => {
     // Buttons that hold a clear picture, laid over the islands: a press on one goes to it.
     // Only in the app, whose boxes take the picture's size; the list below does the same everywhere.
     const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
-    const cover = target === undefined ? hits([HUB, ...actors.map(a => a.id)], wide, tall) : []
-    const heights = slices(cover.map(line => line.height / 100))
     const ghost = (name: string, across: number, down: number) => {
       const [width, height] = [Math.max(1, Math.round(across)), Math.max(1, Math.round(down))]
       return <Svg source={clear(width, height)} alt={name} width={width} height={height} />
     }
-    const pressable = e.surface === 'desktop' && cover.length > 0 && (
-      <Box position="absolute" top={0} left={0} width="100%" height="100%" flexDirection="column">
-        {cover.map((line, i) => {
-          const widths = slices(line.cells.map(cell => cell.width / 100))
-          return (
-            <Box width="100%" height={heights[i] ?? '0%'} flexShrink={0}>
-              {line.cells.map(({ id = '', width }, k) => {
-                const name = nameOf.get(id)
-                return name === undefined ? <Box width={widths[k] ?? '0%'} flexShrink={0} /> : (
-                  <Box width={widths[k] ?? '0%'} height="100%" flexShrink={0}>
-                    <Button key={`isle-${id}`} plain label={name} onPress={lookAt(id)}>
-                      {ghost(name, (wide * width) / 100, (tall * line.height) / 100)}
-                    </Button>
-                  </Box>
-                )
-              })}
-            </Box>
-          )
-        })}
+    const press = (hit: Hit, across: number, down: number) => {
+      const { id, parts = [], isDown } = hit
+      const name = id === undefined ? undefined : nameOf.get(id)
+      if (id !== undefined) return name === undefined ? undefined : <Button key={`isle-${id}`} plain label={name} onPress={lookAt(id)}>{ghost(name, across, down)}</Button>
+      const sizes = slices(parts.map(part => part.size / 100))
+      return parts.map((part, i) => (
+        <Box flexShrink={0} width={isDown ? '100%' : (sizes[i] ?? '0%')} height={isDown ? (sizes[i] ?? '0%') : '100%'} {...(part.isDown && { flexDirection: 'column' as const })}>
+          {press(part, isDown ? across : (across * part.size) / 100, isDown ? (down * part.size) / 100 : down)}
+        </Box>
+      ))
+    }
+    // The pane is drawn again every second while the camera swings, so half a second ahead is the middle of what it covers.
+    const cover = target === undefined && hits([HUB, ...actors.map(a => a.id)], wide, tall, isLive && !isCalm ? yawAt(at + 500) : YAW.rest)
+    const pressable = e.surface === 'desktop' && cover && (
+      <Box position="absolute" top={0} left={0} width="100%" height="100%" {...(cover.isDown && { flexDirection: 'column' as const })}>
+        {press(cover, wide, tall)}
       </Box>
     )
 

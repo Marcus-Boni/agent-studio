@@ -22,6 +22,10 @@ export const project = (x: number, y: number, z: number, yaw: number): [number, 
   return [x * c - z * s, (x * s + z * c) * 0.5 - y * 0.866]
 }
 
+const ORBIT = 18
+/** Where the camera has swung at a moment. A cosine stands in for CSS's ease-in-out, half a degree away at most. */
+export const yawAt = (ms: number): number => YAW.rest - ((YAW.max - YAW.min) / 2) * Math.cos((ms / 1000 / ORBIT) * Math.PI)
+
 // Faces and drawings repeat across islands, so each is written once per picture:
 // a face as a CSS rule, a drawing as a <defs> entry, and instances name them.
 const pool = (prefix: string) => {
@@ -149,6 +153,6 @@ const facing = (yaw: number): string => `transform:rotateY(${yaw}deg) rotateX(${
 export const ENGINE_CSS =
   'div,i,b,i>svg{position:absolute;left:0;top:0;display:block;font-style:normal;transform-origin:0 0}div,i{transform-style:preserve-3d}i>svg{width:1px;height:1px;overflow:visible}' +
   `.tilt{${camera(YAW.rest)}}.facing{${facing(YAW.rest)}}` +
-  '.live .tilt{animation:orbit 18s ease-in-out infinite alternate var(--now)}.live .facing{animation:face 18s ease-in-out infinite alternate var(--now)}' +
+  `.live .tilt{animation:orbit ${ORBIT}s ease-in-out infinite alternate var(--now)}.live .facing{animation:face ${ORBIT}s ease-in-out infinite alternate var(--now)}` +
   `@keyframes orbit{from{${camera(YAW.min)}}to{${camera(YAW.max)}}}@keyframes face{from{${facing(YAW.min)}}to{${facing(YAW.max)}}}` +
   GEM_CSS

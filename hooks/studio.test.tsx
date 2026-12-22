@@ -7,7 +7,9 @@ import { costumeOf } from './cast'
 import type { Costume } from './cast'
 import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { MAX_ISLANDS, hits, layout, scene } from './scene'
+import { MAX_ISLANDS, MIDDLE, hits, layout, scene } from './scene'
+import type { Hit } from './scene'
+import { YAW, project, yawAt } from './voxel'
 import type { Actor } from './scene'
 import { WORDS, langOf, span } from './words'
 import type { Lang } from './words'
@@ -511,7 +513,7 @@ test("another plugin's state is read only as far as it has the shape known here"
   expect(runsOf({})).toEqual([])
 })
 
-test('the fullest stage fits the image limit, and the presses cover every island', () => {
+test('the fullest stage fits the image limit', () => {
   const costumes: Costume[] = ['explorer', 'cook', 'detective', 'engineer', 'astronaut', 'pilot', 'dev']
   const actors = Array.from({ length: MAX_ISLANDS }, (_, i): Actor => ({
     id: `${i}`,
@@ -529,19 +531,6 @@ test('the fullest stage fits the image limit, and the presses cover every island
   const svg = scene({ w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent', text: 'delegating' }, ratio: 0.5 }, isLive: true, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was })
   expect(svg.length).toBeLessThan(131_072)
   expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
-
-  for (let n = 1; n <= 13; n++) {
-    for (const [w, h] of [[240, 280], [472, 448], [900, 620]] as const) {
-      const ids = Array.from({ length: n }, (_, i) => `${i}`)
-      const rows = hits(ids, w, h)
-      expect(rows.flatMap(r => r.cells.flatMap(c => c.id ?? [])).sort()).toEqual([...ids].sort())
-      expect(rows.reduce((sum, r) => sum + r.height, 0) <= 100.01).toBe(true)
-      for (const r of rows) {
-        expect(r.height > 0 && r.cells.reduce((sum, c) => sum + c.width, 0) <= 100.01).toBe(true)
-        expect(r.cells.every(c => c.width > 0)).toBe(true)
-      }
-    }
-  }
 })
 
 test('everyone running is on stage before anyone finished, and the plan fills what is left', () => {
@@ -771,4 +760,61 @@ test('in a narrow window the line keeps who needs the person, not the count', as
     expect((await ui.find({ type: 'Text', text: /1 working/ })) !== undefined).toBe(isCounted)
     await ui.unmount()
   }
+})
+
+type Area = { id: string; x: number; y: number; w: number; h: number }
+/** Where each press lands, in pixels. */
+const areas = (hit: Hit, x: number, y: number, w: number, h: number): Area[] => {
+  if (hit.id !== undefined) return [{ id: hit.id, x, y, w, h }]
+  let edge = 0
+  return (hit.parts ?? []).flatMap(part => {
+    const from = edge
+    edge += part.size
+    return hit.isDown ? areas(part, x, y + (h * from) / 100, w, (h * part.size) / 100) : areas(part, x + (w * from) / 100, y, (w * part.size) / 100, h)
+  })
+}
+
+test('what lights up under the pointer is centred on the island, wherever the camera has swung', () => {
+  for (let n = 1; n <= MAX_ISLANDS + 1; n++) {
+    for (const [w, h] of [[240, 280], [472, 448], [745, 620], [900, 620]] as const) {
+      for (const yaw of [YAW.min, 40, YAW.rest, 50, YAW.max]) {
+        const ids = Array.from({ length: n }, (_, i) => `${i}`)
+        const { spots, overview: c } = layout(n - 1, w, h)
+        const found = areas(hits(ids, w, h, yaw), 0, 0, w, h)
+        expect(found.map(a => a.id).sort()).toEqual([...ids].sort())
+        for (const a of found) {
+          const spot = spots[Number(a.id)] ?? { x: 0, z: 0 }
+          const [sx, sy] = project(spot.x - c.x, a.id === '0' ? MIDDLE.maestro : MIDDLE.agent, spot.z - c.z, yaw)
+          expect(Math.abs(a.x + a.w / 2 - (w / 2 + sx * c.zoom))).toBeLessThan(1)
+          expect(Math.abs(a.y + a.h / 2 - (h / 2 + (sy + c.lift) * c.zoom))).toBeLessThan(1)
+          // Never a sliver: a third of the island's 60 units, or more.
+          expect(Math.min(a.w, a.h) / c.zoom).toBeGreaterThan(20)
+          expect(a.x > -1 && a.y > -1 && a.x + a.w < w + 1 && a.y + a.h < h + 1).toBe(true)
+        }
+        const isApart = (a: Area, b: Area): boolean => a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01
+        expect(found.every((a, i) => found.slice(i + 1).every(b => isApart(a, b)))).toBe(true)
+      }
+    }
+  }
+})
+
+test('the presses follow the camera while it swings, and rest with it', async ($, on) => {
+  expect([0, 9, 18, 27, 36].map(s => Math.round(yawAt(s * 1000)))).toEqual([YAW.min, YAW.rest, YAW.max, YAW.rest, YAW.min])
+  const { clock } = engine(on)
+  for (let n = 1; n <= MAX_ISLANDS; n++) await spawn($, `Task ${n}`)
+  const ui = await $.ui.mount(pane('desktop'))
+  // Where the presses are, without the handles each drawing gives them.
+  const cover = async () => {
+    const [, over] = (await ui.find({ key: 'stage' }))?.children ?? []
+    return JSON.stringify(over, (key, value) => (key === 'press' ? undefined : value))
+  }
+  const first = await cover()
+  expect(first).toContain('isle-a12')
+  await clock.advance(6000)
+  expect(await cover()).not.toBe(first)
+  for (let n = 1; n <= MAX_ISLANDS; n++) await finish($, `a${n}`)
+  const still = await cover()
+  await clock.advance(6000)
+  expect(await cover()).toBe(still)
+  await ui.unmount()
 })

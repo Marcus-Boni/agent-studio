@@ -81,44 +81,54 @@ const frame = (spots: Spot[], w: number, h: number): Camera => {
   return { x, z, lift: -(top + bottom) / 2, zoom: Math.min(w / 2 / reach, h / (bottom - top), 4) }
 }
 
-export type Hit = { height: number; cells: { id?: string; width: number }[] }
-/**
- * Where a press on the wide shot lands: rows of the picture from the top, each
- * cut into cells, all in percent of its size. Cells without an id are gaps.
- */
-export const hits = (ids: readonly string[], w: number, h: number): Hit[] => {
+/** A part of the picture, `size` percent of the one that holds it: an island's, or cut into others, or a gap. */
+export type Hit = { size: number; id?: string; parts?: Hit[]; isDown?: true }
+
+// Half of what an island and its crab take up on screen, in world units: the app tints the whole of it under the pointer.
+const REACH = { x: 32, y: 32 }
+/** The middle of what stands there: an agent's backdrop is taller than its crab, the maestro has none. */
+export const MIDDLE = { maestro: 0, agent: 8 }
+
+type Placed = { id: string; x: number; y: number }
+type Area = { x: number; y: number; w: number; h: number }
+/** Cuts at the widest gap until each island has a room, then centres it there. */
+const cut = (placed: Placed[], area: Area, zoom: number, size: number): Hit => {
+  const [first] = placed
+  if (!first) return { size }
+  if (placed.length === 1) {
+    const half = (at: number, from: number, long: number, reach: number): number => Math.max(0, Math.min(reach * zoom, at - from, from + long - at))
+    const [rx, ry] = [half(first.x, area.x, area.w, REACH.x), half(first.y, area.y, area.h, REACH.y)]
+    const around = (from: number, long: number, middle: (size: number) => Hit, half: number): Hit[] => {
+      const [before, inside] = [((from - half) / long) * 100, ((half * 2) / long) * 100]
+      return [{ size: before }, middle(inside), { size: 100 - before - inside }]
+    }
+    const across = around(first.x - area.x, area.w, wide => ({ size: wide, id: first.id }), rx)
+    return { size, isDown: true, parts: around(first.y - area.y, area.h, tall => ({ size: tall, parts: across }), ry) }
+  }
+  const gaps = (['x', 'y'] as const).flatMap(axis => {
+    const line = [...placed].sort((a, b) => a[axis] - b[axis])
+    return line.slice(1).map((p, i) => ({ axis, from: line[i]?.[axis] ?? 0, to: p[axis] }))
+  })
+  const { axis, from, to } = gaps.reduce((best, gap) => (gap.to - gap.from > best.to - best.from ? gap : best))
+  const edge = (from + to) / 2
+  const [near, far] = [placed.filter(p => p[axis] < edge), placed.filter(p => p[axis] >= edge)]
+  if (axis === 'x') {
+    const part = ((edge - area.x) / area.w) * 100
+    return { size, parts: [cut(near, { ...area, w: edge - area.x }, zoom, part), cut(far, { ...area, x: edge, w: area.x + area.w - edge }, zoom, 100 - part)] }
+  }
+  const part = ((edge - area.y) / area.h) * 100
+  return { size, isDown: true, parts: [cut(near, { ...area, h: edge - area.y }, zoom, part), cut(far, { ...area, y: edge, h: area.y + area.h - edge }, zoom, 100 - part)] }
+}
+
+/** Where a press on the wide shot lands, with the camera at `yaw`. */
+export const hits = (ids: readonly string[], w: number, h: number, yaw: number): Hit => {
   const { spots, overview: c } = layout(ids.length - 1, w, h)
   const placed = ids.map((id, i) => {
     const spot = spots[i] ?? { x: 0, z: 0 }
-    const [sx, sy] = project(spot.x - c.x, 14, spot.z - c.z, YAW.rest)
-    return { id, x: 50 + (sx * c.zoom * 100) / w, y: 50 + ((sy + c.lift) * c.zoom * 100) / h }
+    const [sx, sy] = project(spot.x - c.x, i ? MIDDLE.agent : MIDDLE.maestro, spot.z - c.z, yaw)
+    return { id, x: w / 2 + sx * c.zoom, y: h / 2 + (sy + c.lift) * c.zoom }
   })
-  const lines = [...new Set(placed.map(p => Math.round(p.y * 10) / 10))].sort((a, b) => a - b)
-  // Close to the island's own size: the app tints the whole button under the pointer.
-  const reach = (32 * c.zoom * 100) / w
-  const tall = (33 * c.zoom * 100) / h
-  const rows: Hit[] = []
-  let top = 0
-  const gap = (upTo: number) => {
-    if (upTo > top) rows.push({ height: upTo - top, cells: [] })
-    top = Math.max(top, upTo)
-  }
-  lines.forEach((y, i) => {
-    gap(i ? top : Math.max(0, y - tall))
-    const bottom = Math.min(100, i + 1 < lines.length ? (y + (lines[i + 1] ?? y)) / 2 : y + tall)
-    const cells: Hit['cells'] = []
-    let left = 0
-    for (const p of placed.filter(one => Math.round(one.y * 10) / 10 === y).sort((a, b) => a.x - b.x)) {
-      const from = Math.max(left, p.x - reach)
-      const to = Math.min(100, p.x + reach)
-      if (from > left) cells.push({ width: from - left })
-      cells.push({ id: p.id, width: to - from })
-      left = to
-    }
-    rows.push({ height: bottom - top, cells })
-    top = bottom
-  })
-  return rows
+  return cut(placed, { x: 0, y: 0, w, h }, c.zoom, 100)
 }
 
 /** Cable from one island to another in unit steps, zigzagging so it stays under the islands between them. */

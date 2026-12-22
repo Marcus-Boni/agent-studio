@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2 (2026-12-22)
+
+- What lights up under the pointer is centred on each island, and follows it while the camera swings
+
 ## 1.1.1 (2026-12-22)
 
 - Every worktree of a repository shares its history
