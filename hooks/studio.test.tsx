@@ -23,13 +23,13 @@ const pane = (surface: Surface, bodyColumns = 60) =>
     props: { title: '', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
   }) as const
 
-const band = (surface: Surface = 'desktop', hasSurvey = false) =>
+const band = (surface: Surface = 'desktop', hasSurvey = false, bodyColumns = 90) =>
   ({
     plugin: 'agent-studio',
     surface,
     component: 'AbovePrompt',
     requestId: 'above',
-    props: { hasSurvey, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 90, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    props: { hasSurvey, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns, scroll: { offset: 0, bodyRows: 10 }, view: {} },
   }) as const
 
 const T0 = Date.parse('2026-12-21T20:00:00Z')
@@ -37,7 +37,7 @@ type Call = { name: string; input: unknown }
 
 /** The engine beneath the mod: agents get ids a1, a2…, and a model answers what `$.say` was given. */
 const engine = (on: On, { settings = {}, store = {} }: { settings?: Record<string, unknown>; store?: Record<string, unknown> } = {}) => {
-  const seen = { isPlaced: true, root: '/work/shop', opened: [] as string[], notes: [] as string[], prompts: [] as string[], cancelled: 0, copied: '' }
+  const seen = { isPlaced: true, root: '/work/shop', repo: null as string | null, opened: [] as string[], notes: [] as string[], prompts: [] as string[], cancelled: 0, copied: '' }
   const kept: Record<string, unknown> = { ...store }
   let spawned = 0
   let answer: { toolUses: Call[]; output: number } = { toolUses: [], output: 0 }
@@ -52,6 +52,7 @@ const engine = (on: On, { settings = {}, store = {} }: { settings?: Record<strin
   on('ui.panes', () => ({ value: [{ id: 'studio', title: '', isShown: true, isFocused: false, isPlaced: seen.isPlaced }] }))
   on('command.register', () => ({ value: { command: 'studio' } }))
   on('session.root', () => ({ value: seen.root }) as never)
+  on('session.repo', () => ({ value: seen.repo && { root: seen.repo, remote: null, internal: false, name: null } }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.state', (_, e) => ({ status: e.status }))
   on('tool.check', (_, e) => ({ decision: e.tool === 'Bash' ? 'ask' : 'allow' }))
@@ -625,6 +626,10 @@ test('the line gives way to the studio, to a survey and to the option', async ($
   expect(await isDrawn(band())).toBe(false)
   seen.isPlaced = false
   for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) expect(await isDrawn(band(surface))).toBe(true)
+  // Where no face is drawn, none leaves its gap.
+  const ui = await $.ui.mount(band('terminal'))
+  expect(JSON.stringify(await ui.drawn())).not.toContain('"gap":"xs"')
+  await ui.unmount()
   expect(await isDrawn(band('desktop', true))).toBe(false)
 })
 
@@ -642,7 +647,10 @@ test('a finished job can be looked at again, in its own project only', async ($,
   const old = { project: '/work/other', startedAt: 5, agents: [{ id: 'z', title: 'Secret plan', type: 'Explore', status: 'done', startedAt: 5, endedAt: 9, written: 0, files: [], log: [] }] }
   // What another version, or a hand, left there is passed over.
   const { seen, kept, step, clock } = engine(on, { store: { jobs: [old, null, { project: 3 }, { project: '/work/shop', startedAt: 1, agents: [{ id: 'q' }] }] } })
-  await $.session.start({ cwd: '/work/shop' } as never)
+  // A worktree has a folder of its own and shares its repository's history.
+  seen.root = '/work/shop/.claude/worktrees/one'
+  seen.repo = '/work/shop'
+  await $.session.start({ cwd: seen.root } as never)
   const ui = await $.ui.mount(pane('desktop'))
   expect(await ui.find({ key: 'tab-history' })).toBeUndefined()
 
@@ -685,7 +693,6 @@ test('a finished job can be looked at again, in its own project only', async ($,
   await ui.press({ key: 'clear-history' })
   expect(await ui.find({ key: 'tab-history' })).toBeUndefined()
   expect((kept.jobs as { project: string }[]).map(j => j.project)).toEqual(['/work/other'])
-  expect(seen.root).toBe('/work/shop')
   await ui.unmount()
 })
 
@@ -736,4 +743,32 @@ test('one that stopped says why and where, and a full context stands out', async
   await spawn($, 'Company')
   expect(await next.find({ key: 'detail' })).toBeUndefined()
   await next.unmount()
+})
+
+test('the line takes over a moment after the studio closes', async ($, on) => {
+  const { seen, clock } = engine(on)
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box', children: [] }) as never)
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(band())
+  await clock.advance(2000)
+  expect(await ui.find({ key: 'band-open' })).toBeUndefined()
+  seen.isPlaced = false
+  await clock.advance(1000)
+  expect(await ui.find({ key: 'band-open' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('in a narrow window the line keeps who needs the person, not the count', async ($, on) => {
+  const { seen } = engine(on)
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box', children: [] }) as never)
+  seen.isPlaced = false
+  await spawn($, 'Map payments')
+  await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'b', agentId: 'a1' } as never)
+  await $.session.state({ status: 'waiting' } as never)
+  for (const [columns, isCounted] of [[60, false], [120, true]] as const) {
+    const ui = await $.ui.mount(band('desktop', false, columns))
+    expect(await ui.find({ type: 'Text', text: /Map payments/ })).toBeDefined()
+    expect((await ui.find({ type: 'Text', text: /1 working/ })) !== undefined).toBe(isCounted)
+    await ui.unmount()
+  }
 })

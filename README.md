@@ -39,7 +39,7 @@ Then:
 - **A line above the prompt.** With the panel closed or behind another tab, one line still says how many are at work, who needs you and how the job ended.
 - **A timeline.** Who worked when, side by side, colored by looking, editing and running.
 - **A recap.** When the last agent is done: total work, wall time, how many times faster than one at a time, files changed. One click copies it.
-- **A history.** The last 12 jobs of each project, ready to go back on stage.
+- **A history.** The last 12 jobs of each project (60 in all), ready to go back on stage.
 - **Honest endings.** An agent that stopped early says why, and what it was doing.
 
 ## Options
@@ -56,7 +56,7 @@ Then:
 
 - **It speaks to your agents, briefly.** With "Ask agents to report progress" on, a short paragraph is added to each agent's instructions and one small tool, `progress`, is added to the session, which costs a few tokens per agent. The instructions of savvy-flow workers, forks and resumed agents are left as they are. Turn it off and nothing is added; agents that keep a to-do list still show a bar.
 - **It never approves, blocks or changes your agents' tool calls.** The only call it answers is its own `progress`.
-- **Nothing leaves your machine.** It makes no network calls. Claude Code keeps, on your computer, the crew of each session, how long each agent type usually takes, and the history: titles, times, costs and file names, without prompts, commands or answers. Each project shows only its own, and "Clear this project's history" erases it.
+- **Nothing leaves your machine.** It makes no network calls. Claude Code keeps, on your computer, the crew of each session, how long each agent type usually takes, and the history: the project's folder, titles, times, costs and file names, without prompts, commands or answers. Each project shows only its own, and "Clear this project's history" erases it.
 - **Where it draws.** It is made for the Claude desktop app. In VS Code the stage is drawn too, and you pick agents from the list; phones get the panel without the stage, and the terminal a short text version. These three have had less testing.
 - **Motion.** It respects Claude Code's reduced motion setting.
 - The stage holds 12 agents at once; the crew list says how many more there are.

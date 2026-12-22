@@ -60,7 +60,8 @@ const change = ($: EngineInterface, id: string, at: number, fn: (a: Agent) => Ag
 /** Rewrites the history on disk, which every project shares, and shows this one's part of it. */
 // shortcut: two sessions that end a job in the same instant keep one of the two; `ifVersion` if that is ever missed.
 async function file($: EngineInterface, fn: (all: Job[], project: string) => Job[]): Promise<void> {
-  const project = await $.session.root()
+  // A worktree's folder goes away; its repository stays.
+  const project = (await $.session.repo())?.root ?? (await $.session.root())
   const all = jobsOf(await $.store.get('jobs'))
   const next = fn(all, project)
   if (next !== all) await $.store.set('jobs', next)
@@ -68,6 +69,7 @@ async function file($: EngineInterface, fn: (all: Job[], project: string) => Job
 }
 
 let ticker: { cancel: () => void } | undefined
+let wasPlaced = false
 /** Once a second while something moves: the clocks on screen. Every 15 for the line above the prompt, which shows none. */
 function tick($: EngineInterface): void {
   ticker ??= $.clock.every(1000, () => {
@@ -79,7 +81,10 @@ function tick($: EngineInterface): void {
       const list = await read($, agents)
       const isBusy = (await read($, hub)).isBusy || list.some(a => a.status === 'running') || at - lastEnd(list) < NEWS_MS
       const isLast = !isBusy && (demoAt === undefined || isDemoOver)
-      if (isLast || at - (await read($, now)) >= 15_000 || (await $.ui.panes()).some(pane => pane.isPlaced)) await update($, now, () => at)
+      const isPlaced = (await $.ui.panes()).some(pane => pane.isPlaced)
+      // Once more after the studio closed, for the line to take over.
+      if (isLast || at - (await read($, now)) >= 15_000 || isPlaced || wasPlaced) await update($, now, () => at)
+      wasPlaced = isPlaced
       if (isLast) {
         ticker?.cancel()
         ticker = undefined
@@ -377,16 +382,16 @@ export const register: Register = (on, options) => {
     const shown = list.filter(a => isOver || a.status === 'running').sort((a, b) => Number(b.id === alert?.id) - Number(a.id === alert?.id)).slice(0, 4)
     const { Box, Button, Text } = $.ui.resolve(e)
     const faces = async () => {
-      if (e.surface !== 'desktop' && e.surface !== 'vscode') return null
+      if (e.surface !== 'desktop' && e.surface !== 'vscode') return undefined
       const { Svg } = $.ui.resolve(e)
       const isCalm = (await $.settings.read({ key: 'prefersReducedMotion' })) === true
-      return shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status, isCalm)} alt={a.title || w.agent} width={24} height={24} />)
+      return <Box flexShrink={0} gap="xs">{shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status, isCalm)} alt={a.title || w.agent} width={24} height={24} />)}</Box>
     }
     return (
       <Box alignItems="center" gap="sm">
-        <Box flexShrink={0} gap="xs">{await faces()}</Box>
-        <Box flexShrink={alert ? 6 : 1} minWidth={0}><Text wrap="truncate">{isOver ? `${tally} · ${recapLines(list, at, w).head}` : tally}</Text></Box>
+        {await faces()}
         {alert && <Box flexShrink={1} minWidth={0}><Text color={AMBER} wrap="truncate">{list.find(a => a.id === alert.id)?.title || w.agent} {w.why[alert.kind](alert.about)}</Text></Box>}
+        {(!alert || e.props.bodyColumns >= 90) && <Box flexShrink={1} minWidth={0}><Text wrap="truncate">{isOver ? `${tally} · ${recapLines(list, at, w).head}` : tally}</Text></Box>}
         <Button
           key="band-open"
           label={w.openStudio}

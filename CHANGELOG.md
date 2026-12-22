@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-22)
+
+- Every worktree of a repository shares its history
+- The line above the prompt takes over within a second of the studio closing, and puts who needs you first
+
 ## 1.1.0 (2026-12-22)
 
 - A line above the prompt says how the agents are doing, and who needs you, while the studio is not in sight. It can be hidden, or turned off with the option "Line above the prompt"
