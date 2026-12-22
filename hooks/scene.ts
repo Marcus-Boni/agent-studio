@@ -94,8 +94,9 @@ export const hits = (ids: readonly string[], w: number, h: number): Hit[] => {
     return { id, x: 50 + (sx * c.zoom * 100) / w, y: 50 + ((sy + c.lift) * c.zoom * 100) / h }
   })
   const lines = [...new Set(placed.map(p => Math.round(p.y * 10) / 10))].sort((a, b) => a - b)
-  const reach = (STEP * Math.SQRT1_2 * c.zoom * 100) / w
-  const tall = (42 * c.zoom * 100) / h
+  // Close to the island's own size: the app tints the whole button under the pointer.
+  const reach = (32 * c.zoom * 100) / w
+  const tall = (33 * c.zoom * 100) / h
   const rows: Hit[] = []
   let top = 0
   const gap = (upTo: number) => {

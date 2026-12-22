@@ -19,7 +19,7 @@ export type Use = { name: string; input: unknown }
 const isWork = (use: Use): boolean => !/^(TodoWrite|Task(Create|Update|List|Get)|mcp__ccd_turn__.*|mcp__savvy-progress__.*|mcp__agent-studio__.*)$/.test(use.name)
 
 // What comes before the command that matters: a change of folder, variables, wrappers.
-const PREAMBLE = /^(?:(?:cd|pushd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;|\n)|(?:export\s+)?\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s;&]*)(?:\s*(?:&&|;)|\s+(?=\S))|\$\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^;\n]*)[;\n]|#[^\n]*\n|&\s|(?:rtk(?:\s+proxy)?|time|timeout\s+\S+)\s)\s*/
+const PREAMBLE = /^(?:(?:cd|pushd|Set-Location)\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;|\n)|(?:export\s+)?\w+=(?:\$\([^)]*\)|"[^"]*"|'[^']*'|[^\s;&]*)(?:\s*(?:&&|;)|\s+(?=\S))|\$(?:env:)?\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^;\n]*)[;\n]|#[^\n]*\n|&\s|(?:rtk(?:\s+proxy)?|time|timeout\s+\S+)\s)\s*/
 
 /** The command itself, its program named without folder or extension. */
 const commandOf = (text: string): string => {

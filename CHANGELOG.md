@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 (2026-12-22)
+
+- Under the pointer the app tints only the island, not the ground around it, and nothing when the camera is close up; "Show all" goes back
+- A PowerShell command drops the `$env:NAME = ...` before it too
+
 ## 1.0.1 (2026-12-22)
 
 - Fixed: in the desktop app, the names of the maestro and the agents were written loose over the stage

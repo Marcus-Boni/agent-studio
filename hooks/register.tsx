@@ -438,27 +438,28 @@ export const register: Register = (on, options) => {
     // Buttons that hold a clear picture, laid over the islands: a press on one goes to it.
     // Only in the app, whose boxes take the picture's size; the list below does the same everywhere.
     const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
-    const cover = target !== undefined ? [{ height: 100, cells: [{ id: '', width: 100 }] }] : hits([HUB, ...actors.map(a => a.id)], wide, tall)
+    const cover = target === undefined ? hits([HUB, ...actors.map(a => a.id)], wide, tall) : []
     const heights = slices(cover.map(line => line.height / 100))
     const ghost = (name: string, across: number, down: number) => {
       const [width, height] = [Math.max(1, Math.round(across)), Math.max(1, Math.round(down))]
       return <Svg source={clear(width, height)} alt={name} width={width} height={height} />
     }
-    const pressable = e.surface === 'desktop' && (
+    const pressable = e.surface === 'desktop' && cover.length > 0 && (
       <Box position="absolute" top={0} left={0} width="100%" height="100%" flexDirection="column">
         {cover.map((line, i) => {
           const widths = slices(line.cells.map(cell => cell.width / 100))
           return (
             <Box width="100%" height={heights[i] ?? '0%'} flexShrink={0}>
-              {line.cells.map(({ id, width }, k) =>
-                id === undefined || (id && !nameOf.has(id)) ? <Box width={widths[k] ?? '0%'} flexShrink={0} /> : (
+              {line.cells.map(({ id = '', width }, k) => {
+                const name = nameOf.get(id)
+                return name === undefined ? <Box width={widths[k] ?? '0%'} flexShrink={0} /> : (
                   <Box width={widths[k] ?? '0%'} height="100%" flexShrink={0}>
-                    <Button key={`isle-${id || 'all'}`} plain label={nameOf.get(id) ?? w.showAll} onPress={lookAt(id || undefined)}>
-                      {ghost(nameOf.get(id) ?? w.showAll, (wide * width) / 100, (tall * line.height) / 100)}
+                    <Button key={`isle-${id}`} plain label={name} onPress={lookAt(id)}>
+                      {ghost(name, (wide * width) / 100, (tall * line.height) / 100)}
                     </Button>
                   </Box>
-                ),
-              )}
+                )
+              })}
             </Box>
           )
         })}

@@ -97,7 +97,7 @@ test('an agent is followed from its start to its answer', async ($, on) => {
   await ui.press({ key: 'agent-a1' })
   expect(await ui.find({ type: 'Text', text: /Found three files/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /1 lookup · 9\.0k tokens in context \(5%\) · \$0\.42/ })).toBeDefined()
-  await ui.press({ key: 'isle-all' })
+  await ui.press({ key: 'all' })
   expect(await ui.find({ key: 'detail' })).toBeUndefined()
   await ui.press({ key: 'isle-a2' })
   expect(await ui.find({ key: 'detail' })).toBeDefined()
@@ -259,8 +259,9 @@ test('a button over an island holds a picture, or the app writes its name on the
   const isHeld = async (key: string) => JSON.stringify((await ui.find({ key }))?.children ?? []).includes('"Svg"')
   expect(await isHeld('isle-hub')).toBe(true)
   expect(await isHeld('isle-a1')).toBe(true)
+  // Close up, nothing lies over the stage: the app would veil all of it under the pointer.
   await ui.press({ key: 'isle-a1' })
-  expect(await isHeld('isle-all')).toBe(true)
+  expect(JSON.stringify(await ui.drawn())).not.toContain('"isle-')
   await ui.unmount()
 })
 
@@ -271,6 +272,7 @@ test('a command is told in the words it came with, else without its preamble', a
   expect(run('WT="C:/a b/c"\ncd "$WT" && pnpm.cmd exec tsc --noEmit').what).toBe('pnpm exec tsc --noEmit')
   expect(run("export A=1; B='x y' node a.js").what).toBe('node a.js')
   expect(run('$r = "C:\\x"; Get-ChildItem $r').what).toBe('Get-ChildItem $r')
+  expect(run('$env:CI = "1"; pnpm test').what).toBe('pnpm test')
   expect(run('"C:/Program Files/node/node.exe" a.js').what).toBe('node a.js')
   expect(run('timeout 60 npm test').what).toBe('npm test')
   // Nothing but a preamble is still something.
@@ -444,7 +446,7 @@ test('the command opens the pane, and with "demo" fills it to an empty stage aga
   await clock.advance(3000)
   expect(await ui.find({ key: 'alert-demo-5' })).toBeDefined()
   await ui.press({ key: 'follow' })
-  expect(await ui.find({ key: 'isle-all' })).toBeDefined()
+  expect(await ui.find({ key: 'isle-demo-5' })).toBeUndefined()
   await ui.press({ key: 'follow' })
   expect(await ui.find({ key: 'isle-demo-5' })).toBeDefined()
   await ui.press({ key: 'agent-demo-1' })
