@@ -54,6 +54,9 @@ export type Hub = { isBusy: boolean; waitingAt?: number; askedAt?: number; step?
 /** `hushedAt`: when the person hid the line above the prompt; only what comes after it is news. `jobAt`: the past job on stage. */
 export type View = { focus?: string; demoAt?: number; isFollowing?: true; tab?: 'timeline' | 'history'; wasOpened: boolean; hushedAt?: number; jobAt?: number }
 
+/** The islands as the pointer finds them: `isAlive` once one has reported, `isBroken` if one failed, `over` the one it is on. */
+export type Touch = { isAlive?: true; isBroken?: true; over?: string }
+
 export type AlertKind = 'asks' | 'quiet' | 'loop' | 'clash'
 
 declare module 'claude-code' {
@@ -62,6 +65,7 @@ declare module 'claude-code' {
       agents: Shaped<Agent[]>
       hub: Shaped<Hub>
       view: Shaped<View>
+      touch: Shaped<Touch>
       /** How long the last agents of each type took, in milliseconds. */
       pace: Shaped<Record<string, number[]>>
       /** This project's last jobs, newest first. */

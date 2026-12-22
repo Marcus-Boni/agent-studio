@@ -7,7 +7,7 @@ import { costumeOf } from './cast'
 import type { Costume } from './cast'
 import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { MAX_ISLANDS, MIDDLE, hits, layout, scene } from './scene'
+import { LIGHT_MS, MAX_ISLANDS, MIDDLE, hits, kinOf, layout, posesAt, scene, treeOf } from './scene'
 import type { Hit } from './scene'
 import { YAW, project, yawAt } from './voxel'
 import type { Actor } from './scene'
@@ -85,6 +85,10 @@ const edit = (file_path: string): Call => ({ name: 'Edit', input: { file_path } 
 const stageOf = async (ui: { findAll: (what: { type: 'Svg' }) => Promise<{ props: Record<string, unknown> }[]> }): Promise<string> =>
   (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source)).find(svg => svg.includes('id="sky"')) ?? 'no stage'
 
+/** The pointer comes over an island, or presses it, as its sensor tells it. */
+const point = (ui: object, type: 'enter' | 'leave' | 'down' | 'up', id: string, x = 0) =>
+  (ui as { pointer: (event: unknown) => Promise<void> }).pointer({ type, x, y: 0, in: `touch-${id}`, ...((type === 'down' || type === 'up') && { button: 'left' }) })
+
 test('an agent is followed from its start to its answer', async ($, on) => {
   const { seen, step, clock } = engine(on)
   await spawn($, 'Map payments')
@@ -112,7 +116,7 @@ test('an agent is followed from its start to its answer', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /1 lookup · 9\.0k tokens in context \(5%\) · \$0\.42/ })).toBeDefined()
   await ui.press({ key: 'all' })
   expect(await ui.find({ key: 'detail' })).toBeUndefined()
-  await ui.press({ key: 'isle-a2' })
+  await point(ui, 'up', 'a2')
   expect(await ui.find({ key: 'detail' })).toBeDefined()
   await ui.press({ key: 'all' })
 
@@ -147,7 +151,7 @@ test('progress is what the agent says of its own list, and nothing when it says 
   // The main conversation's own list belongs to the maestro.
   await call('TodoWrite', { todos: [{ content: 'Split the work', status: 'completed', activeForm: '' }, { content: 'Review', status: 'in_progress', activeForm: '' }] })
   expect(await ui.find({ type: 'Text', text: /Claude's plan: 1 of 2/ })).toBeDefined()
-  await ui.press({ key: 'isle-hub' })
+  await point(ui, 'up', 'hub')
   expect(await ui.find({ type: 'Text', text: /● Review/ })).toBeDefined()
   await ui.unmount()
 })
@@ -265,16 +269,26 @@ test('the demo does not count as the panel having opened for an agent', async ($
   expect(seen.opened.length).toBe(before + 1)
 })
 
-test('a button over an island holds a picture, or the app writes its name on the stage', async ($, on) => {
+test('a sensor covers each island, under a box whose height the app can measure', async ($, on) => {
   engine(on)
   await spawn($, 'Map payments')
   const ui = await $.ui.mount(pane('desktop'))
-  const isHeld = async (key: string) => JSON.stringify((await ui.find({ key }))?.children ?? []).includes('"Svg"')
-  expect(await isHeld('isle-hub')).toBe(true)
-  expect(await isHeld('isle-a1')).toBe(true)
-  // Close up, nothing lies over the stage: the app would veil all of it under the pointer.
-  await ui.press({ key: 'isle-a1' })
-  expect(JSON.stringify(await ui.drawn())).not.toContain('"isle-')
+  const found = (node: unknown, path: { height?: unknown }[] = []): { height?: unknown }[][] => {
+    if (typeof node !== 'object' || node === null) return []
+    const { type, props = {}, children = [] } = node as { type?: string; props?: { height?: unknown }; children?: unknown[] }
+    return type === 'Client' ? [[...path, props]] : children.flatMap(child => found(child, [...path, props]))
+  }
+  const sensors = found(await ui.drawn())
+  expect(sensors.length).toBe(2)
+  // The app gives a sensor one line of text unless every height down to it is known, from a number of lines on.
+  for (const path of sensors) {
+    const from = path.findLastIndex(({ height }) => typeof height === 'number')
+    expect(from).toBeGreaterThan(-1)
+    expect(path.slice(from + 1).every(({ height }) => typeof height === 'string')).toBe(true)
+  }
+  // Close up, nothing lies over the stage.
+  await ui.press({ key: 'agent-a1' })
+  expect(found(await ui.drawn())).toEqual([])
   await ui.unmount()
 })
 
@@ -459,9 +473,9 @@ test('the command opens the pane, and with "demo" fills it to an empty stage aga
   await clock.advance(3000)
   expect(await ui.find({ key: 'alert-demo-5' })).toBeDefined()
   await ui.press({ key: 'follow' })
-  expect(await ui.find({ key: 'isle-demo-5' })).toBeUndefined()
+  expect(await ui.find({ key: 'touch-demo-5' })).toBeUndefined()
   await ui.press({ key: 'follow' })
-  expect(await ui.find({ key: 'isle-demo-5' })).toBeDefined()
+  expect(await ui.find({ key: 'touch-demo-5' })).toBeDefined()
   await ui.press({ key: 'agent-demo-1' })
   expect(await ui.find({ key: 'talk' })).toBeUndefined()
   await clock.advance(DEMO_MS)
@@ -501,7 +515,7 @@ for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount(pane(surface))
     expect(await ui.find({ type: 'Text', text: surface === 'terminal' ? /Map payments · Explorer · thinking/ : /Explorer · thinking/ })).toBeDefined()
     expect((await ui.find({ type: 'Svg' } as never)) !== undefined).toBe(surface === 'vscode')
-    expect(await ui.find({ key: 'isle-a1' })).toBeUndefined()
+    expect(await ui.find({ key: 'touch-a1' })).toBeUndefined()
     await ui.unmount()
   })
 }
@@ -528,9 +542,20 @@ test('the fullest stage fits the image limit', () => {
   }))
   const { overview, spots } = layout(12, 900, 620)
   const was = new Map(actors.map((a, i) => [a.id, spots[(i + 5) % 12] ?? { x: 0, z: 0 }]))
-  const svg = scene({ w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent', text: 'delegating' }, ratio: 0.5 }, isLive: true, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was })
-  expect(svg.length).toBeLessThan(131_072)
-  expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
+  const shot = { w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
+  const light = { id: '0', at: T0, from: posesAt(actors, { id: '1', at: 0, from: new Map() }, T0) }
+  const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
+  for (const svg of [scene(shot), scene({ ...shot, light, sign })]) {
+    expect(svg.length).toBeLessThan(131_072)
+    // The picture is XML: one stray bracket in its style and the whole stage is gone.
+    expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
+    expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
+  }
+  // A narrow panel keeps the end of the chain, in names one can read.
+  const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
+  const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
+  expect(said(900)).toEqual(long.map(one => one.name))
+  expect(said(320)).toEqual(['…', 'Write its tests', 'Run its tests'])
 })
 
 test('everyone running is on stage before anyone finished, and the plan fills what is left', () => {
@@ -728,7 +753,7 @@ test('one that stopped says why and where, and a full context stands out', async
   expect(await next.find({ key: 'detail' })).toBeUndefined()
   await clock.advance(4000)
   expect(await next.find({ key: 'detail' })).toBeDefined()
-  expect(await next.find({ key: 'isle-a3' })).toBeDefined()
+  expect(await next.find({ key: 'touch-a3' })).toBeDefined()
   await spawn($, 'Company')
   expect(await next.find({ key: 'detail' })).toBeUndefined()
   await next.unmount()
@@ -809,12 +834,71 @@ test('the presses follow the camera while it swings, and rest with it', async ($
     return JSON.stringify(over, (key, value) => (key === 'press' ? undefined : value))
   }
   const first = await cover()
-  expect(first).toContain('isle-a12')
+  expect(first).toContain('touch-a12')
   await clock.advance(6000)
   expect(await cover()).not.toBe(first)
   for (let n = 1; n <= MAX_ISLANDS; n++) await finish($, `a${n}`)
   const still = await cover()
   await clock.advance(6000)
   expect(await cover()).toBe(still)
+  await ui.unmount()
+})
+
+test('everyone stands under whoever called them, whatever is missing', () => {
+  const crew = (pairs: [string, string?][]) => pairs.map(([id, parent]) => ({ id, status: 'running' as const, ...(parent && { parent }) }))
+  const actors = crew([['a'], ['b'], ['c', 'a'], ['d', 'c'], ['e', 'gone']])
+  expect(kinOf(actors, 'd')).toEqual({ line: ['hub', 'a', 'c', 'd'], called: [] })
+  expect(kinOf(actors, 'a')).toEqual({ line: ['hub', 'a'], called: ['c'] })
+  expect(kinOf(actors, 'hub')).toEqual({ line: ['hub'], called: ['a', 'b', 'e'] })
+  expect(treeOf(actors).map(({ actor, depth }) => `${actor.id}${depth}`)).toEqual(['a0', 'c1', 'd2', 'b0', 'e0'])
+  // A circle is nobody's idea of a crew, yet no one in it may be lost, nor the search go on for ever.
+  const circle = crew([['a', 'b'], ['b', 'a']])
+  expect(kinOf(circle, 'a').line[0]).toBe('hub')
+  expect(treeOf(circle)).toHaveLength(2)
+})
+
+test('a light that moves on early starts from where it was', () => {
+  const actors = ['a', 'b'].map(id => ({ id, status: 'running', costume: 'dev', title: id, bornAt: 0 }) as Actor)
+  const first = { id: 'a', at: 0, from: posesAt(actors, undefined, 0) }
+  const half = posesAt(actors, first, LIGHT_MS / 2)
+  expect(half.get('a')?.up).toBe(0.875)
+  const second = { id: 'b', at: LIGHT_MS / 2, from: half }
+  expect(posesAt(actors, second, LIGHT_MS / 2)).toEqual(half)
+  expect(posesAt(actors, second, LIGHT_MS * 2).get('a')).toEqual({ dim: 1, up: 0 })
+  expect(posesAt(actors, second, LIGHT_MS * 2).get('b')).toEqual({ dim: 0, up: 1 })
+})
+
+test('the light goes to the island under the pointer, and says who called it', async ($, on) => {
+  const { clock } = engine(on)
+  await spawn($, 'Map payments')
+  await spawn($, 'Read the gateway', 'Explore', 'a1')
+  await spawn($, 'Fix the deploy', 'general-purpose')
+  const ui = await $.ui.mount(pane('desktop'))
+  expect(await stageOf(ui)).not.toContain('class="lamp')
+
+  await point(ui, 'enter', 'a2')
+  const lit = await stageOf(ui)
+  const names = [...lit.slice(lit.indexOf('class="sign"')).matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
+  expect(names).toEqual(['Maestro', 'Map payments', 'Read the gateway', 'Explorer · click for a close-up'])
+  // Across the gap to the next island the lights stay down.
+  await point(ui, 'leave', 'a2')
+  await clock.advance(60)
+  expect(await stageOf(ui)).toContain('class="sign"')
+  await point(ui, 'enter', 'a3')
+  await clock.advance(500)
+  expect(await stageOf(ui)).toContain('>Fix the deploy</text>')
+  expect(await stageOf(ui)).toContain('class="sign"')
+  // Off the stage they come back.
+  await point(ui, 'leave', 'a3')
+  await clock.advance(200)
+  expect(await stageOf(ui)).not.toContain('class="sign"')
+
+  // A press that slid off is taken back; one that did not goes close, and its caller is one press away.
+  await point(ui, 'up', 'a2', -3)
+  expect(await ui.find({ key: 'detail' })).toBeUndefined()
+  await point(ui, 'up', 'a2')
+  expect(await ui.find({ key: 'kin' })).toBeDefined()
+  await ui.press({ key: 'kin-a1' })
+  expect(await ui.find({ key: 'kin-a2' })).toBeDefined()
   await ui.unmount()
 })

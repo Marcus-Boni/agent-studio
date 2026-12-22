@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-22)
+
+- Who called whom: the crew list is a tree, and an agent's details name its caller and the agents it called, each a click away
+- In the desktop app, the island under the pointer lights up along its own outline instead of inside a rectangle: the stage dims, a beam comes down, and the cables glow all the way back to the maestro
+- Fixed: the labels shrank for a moment when the camera moved closer
+
 ## 1.1.2 (2026-12-22)
 
 - What lights up under the pointer is centred on each island, and follows it while the camera swings

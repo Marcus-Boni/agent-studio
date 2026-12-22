@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Hub, Job, Step, Task, View } from '../types'
+import type { Agent, Hub, Job, Step, Task, Touch, View } from '../types'
 import { ACCENT, costumeOf } from './cast'
 import type { Costume, Status } from './cast'
 import {
@@ -10,8 +10,8 @@ import {
 } from './crew'
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { MAX_ISLANDS, clear, closeUp, hits, layout, portrait, scene, sweep } from './scene'
-import type { Actor, Camera, Hit, Spot } from './scene'
+import { HUB, MAX_ISLANDS, clear, closeUp, hits, kinOf, layout, portrait, posesAt, scene, sweep, treeOf } from './scene'
+import type { Actor, Camera, Hit, Light, Sign, Spot } from './scene'
 import { YAW, yawAt } from './voxel'
 import { REPORT, WORDS, kilo, langOf, money, span, when } from './words'
 import type { Lang, Words } from './words'
@@ -26,6 +26,7 @@ const TITLE = 'Agent Studio'
 const agents = atom({ plugin: 'agent-studio', key: 'agents' } as const, [], { shape: 'agents-1' })
 const hub = atom({ plugin: 'agent-studio', key: 'hub' } as const, RESTING, { shape: 'hub-1' })
 const view = atom({ plugin: 'agent-studio', key: 'view' } as const, { wasOpened: false }, { shape: 'view-1' })
+const touch = atom({ plugin: 'agent-studio', key: 'touch' } as const, {}, { shape: 'touch-1' })
 const pace = atom({ plugin: 'agent-studio', key: 'pace' } as const, {}, { shape: 'pace-1' })
 const jobs = atom({ plugin: 'agent-studio', key: 'jobs' } as const, [], { shape: 'jobs-1' })
 const now = atom({ plugin: 'agent-studio', key: 'now' } as const, 0)
@@ -71,6 +72,7 @@ async function file($: EngineInterface, fn: (all: Job[], project: string) => Job
 
 let ticker: { cancel: () => void } | undefined
 let wasPlaced = false
+let leaving: { cancel: () => void } | undefined
 /** Once a second while something moves: the clocks on screen. Every 15 for the line above the prompt, which shows none. */
 function tick($: EngineInterface): void {
   ticker ??= $.clock.every(1000, () => {
@@ -271,7 +273,6 @@ const follow: Register = (on, options) => {
 // ---------------------------------------------------------------------------
 // Drawing.
 
-const HUB = 'hub'
 
 const AMBER = '#F7B32B'
 const GREEN = '#5FBF8F'
@@ -294,7 +295,7 @@ const slices = (parts: readonly number[]): string[] => {
 // ---------------------------------------------------------------------------
 // Pictures.
 
-type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string }
+type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; light?: Light }
 /**
  * The last picture of each size. The app keeps an unchanged one playing, so a new
  * one is drawn at once when someone comes, goes, needs the person or is looked at,
@@ -303,9 +304,9 @@ type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; 
 const stages = new Map<number, Stage>()
 const DOING_MS = 4000
 
-const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor['chip']; ratio: number }, isLive: boolean, focus: string | undefined, isCalm: boolean, at: number): string => {
+const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor['chip']; ratio: number }, isLive: boolean, focus: string | undefined, isCalm: boolean, at: number, sign?: Sign & { id: string }): string => {
   const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
-  const who = JSON.stringify([tall, isLive, isCalm, focus, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
+  const who = JSON.stringify([tall, isLive, isCalm, focus, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
   const what = JSON.stringify([maestro, actors.map(a => [a.chip, a.progress])])
   const last = stages.get(w)
   if (last?.who === who && (last.what === what || at - last.at < DOING_MS)) return last.source
@@ -316,9 +317,10 @@ const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor
   const to = target ? closeUp(target, w, tall) : overview
   const isSame = last !== undefined && JSON.stringify(last.to) === JSON.stringify(to)
   const camera = isSame ? { from: last.from, to, movedAt: last.movedAt } : { from: last?.to ?? to, to, movedAt: at }
-  const source = scene({ w, h: tall, at, actors, maestro, isLive, isCalm, camera, ...(last && !isSame && { was: last.spots }) })
+  const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
+  const source = scene({ w, h: tall, at, actors, maestro, isLive, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
   if (stages.size > 3) stages.clear()
-  stages.set(w, { who, what, at, ...camera, spots: placed, source })
+  stages.set(w, { who, what, at, ...camera, spots: placed, source, ...(light && { light }) })
   return source
 }
 
@@ -359,6 +361,38 @@ export const register: Register = (on, options) => {
     if (isDemo) await startDemo($)
     const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
     return { text: !isPlaced ? w.noPane : isDemo ? w.demoOn : w.opened }
+  })
+
+  // What an island's sensor (touch.tsx) reports. The first word of any of them retires the plain buttons.
+  on('ui.message', async ($, e, next) => {
+    if (!e.element.startsWith('touch-')) return next(e)
+    const id = e.element.slice('touch-'.length)
+    const { isAlive, over } = await read($, touch)
+    const set = (change: (t: Touch) => Touch) => update($, touch, change)
+    const off = () => set(({ over: was, ...t }) => (was === undefined || was === id ? t : { ...t, over: was }))
+    if (e.data === 'enter') {
+      leaving?.cancel()
+      await set(t => ({ ...t, isAlive: true, over: id }))
+    } else if (e.data === 'leave') {
+      // The gap between two islands is crossed in less: the lights stay down.
+      if (over === id) {
+        leaving?.cancel()
+        leaving = $.clock.after(120, () => void off())
+      }
+    } else if (e.data === 'press') {
+      await off()
+      await update($, view, ({ isFollowing: _, ...v }) => ({ ...v, focus: id }))
+    } else if (!isAlive || over === id) {
+      // One just drawn has nobody over it: what was said before the studio closed is old.
+      await set(({ over: was, ...t }) => ({ ...t, isAlive: true, ...(was !== undefined && was !== id && { over: was }) }))
+    }
+    return next(e)
+  })
+
+  // Without sensors the islands are plain buttons again.
+  on('ui.fault', async ($, e, next) => {
+    if (e.element.startsWith('touch-')) await update($, touch, () => ({ isBroken: true as const }))
+    return next(e)
   })
 
   // The studio in one line, for when it is not in sight.
@@ -460,9 +494,9 @@ export const register: Register = (on, options) => {
           {alerts.map(one => (
             <Text color={AMBER} wrap="truncate">! {agentOf.get(one.id)?.title || w.agent} {w.why[one.kind](one.about)}</Text>
           ))}
-          {actors.map(a => (
+          {treeOf(actors).map(({ actor: a, depth }) => (
             <Text color={ACCENT[a.costume]} dimColor={a.status === 'planned'} wrap="truncate">
-              {GLYPH[a.status]} {a.status === 'running' && a.progress !== undefined ? `${meter(a.progress)} ` : ''}{a.title} · {row(a).about} {row(a).time}
+              {depth ? `${'  '.repeat(depth - 1)}└ ` : ''}{GLYPH[a.status]} {a.status === 'running' && a.progress !== undefined ? `${meter(a.progress)} ` : ''}{a.title} · {row(a).about} {row(a).time}
             </Text>
           ))}
           {more && <Text dimColor>{more}</Text>}
@@ -497,10 +531,23 @@ export const register: Register = (on, options) => {
       : boss.isBusy ? { icon: doing(boss.step).act, text: tell(doing(boss.step), w) }
       : undefined
     const maestro = { ...(chip && { chip }), ratio: total ? share / total : boss.plan.length ? doneOf(boss.plan) / boss.plan.length : 0 }
+    // Who the pointer is on, and the chain of calls that led there.
+    const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
+    const { over, isAlive, isBroken } = await read($, touch)
+    const signOf = (id: string): Sign & { id: string } => {
+      const { line, called } = kinOf(actors, id)
+      const costume = (one: string): Costume => actors.find(a => a.id === one)?.costume ?? 'maestro'
+      return {
+        id,
+        line: line.map(one => ({ name: nameOf.get(one) ?? w.agent, color: ACCENT[costume(one)] })),
+        note: [...(id === HUB ? [] : [w.roles[costume(id)]]), ...(called.length ? [w.calls(called.length)] : []), w.closer].join(' · '),
+      }
+    }
+    const sign = e.surface === 'desktop' && target === undefined && over !== undefined && nameOf.has(over) ? signOf(over) : undefined
     const isLive = boss.isBusy || actors.some(a => a.status === 'running')
     const picture = () => (
       <Svg
-        source={stage(wide, tall, actors, maestro, isLive, target, isCalm, at)}
+        source={stage(wide, tall, actors, maestro, isLive, target, isCalm, at, sign)}
         alt={`${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`}
         width={wide}
         height={tall}
@@ -508,17 +555,21 @@ export const register: Register = (on, options) => {
     )
     if (e.props.placement === 'widget' && hasStage) return picture()
 
-    // Buttons that hold a clear picture, laid over the islands: a press on one goes to it.
+    // Over each island lies a sensor that says when the pointer is on it and when it is pressed. Until
+    // one has spoken, and where they fail, a button that holds a clear picture lies on top instead.
     // Only in the app, whose boxes take the picture's size; the list below does the same everywhere.
-    const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
     const ghost = (name: string, across: number, down: number) => {
       const [width, height] = [Math.max(1, Math.round(across)), Math.max(1, Math.round(down))]
       return <Svg source={clear(width, height)} alt={name} width={width} height={height} />
     }
+    const Client = e.surface === 'desktop' && !isBroken ? $.ui.resolve(e).Client : undefined
     const press = (hit: Hit, across: number, down: number) => {
       const { id, parts = [], isDown } = hit
       const name = id === undefined ? undefined : nameOf.get(id)
-      if (id !== undefined) return name === undefined ? undefined : <Button key={`isle-${id}`} plain label={name} onPress={lookAt(id)}>{ghost(name, across, down)}</Button>
+      if (id !== undefined) return name === undefined ? undefined : [
+        Client && <Box position="absolute" top={0} left={0} width="100%" height="100%"><Client key={`touch-${id}`} module="./touch.tsx" width="100%" height="100%" /></Box>,
+        !(Client && isAlive) && <Box position="absolute" top={0} left={0} width="100%" height="100%"><Button key={`isle-${id}`} plain label={name} onPress={lookAt(id)}>{ghost(name, across, down)}</Button></Box>,
+      ]
       const sizes = slices(parts.map(part => part.size / 100))
       return parts.map((part, i) => (
         <Box flexShrink={0} width={isDown ? '100%' : (sizes[i] ?? '0%')} height={isDown ? (sizes[i] ?? '0%') : '100%'} {...(part.isDown && { flexDirection: 'column' as const })}>
@@ -528,11 +579,16 @@ export const register: Register = (on, options) => {
     }
     // The pane is drawn again every second while the camera swings, so half a second ahead is the middle of what it covers.
     const cover = target === undefined && hits([HUB, ...actors.map(a => a.id)], wide, tall, isLive && !isCalm ? yawAt(at + 500) : YAW.rest)
+    // A sensor fills its box only under one whose height is a number of lines; the minimum makes that one the whole stage.
     const pressable = e.surface === 'desktop' && cover && (
-      <Box position="absolute" top={0} left={0} width="100%" height="100%" {...(cover.isDown && { flexDirection: 'column' as const })}>
+      <Box position="absolute" top={0} left={0} width="100%" height={1} minHeight="100%" {...(cover.isDown && { flexDirection: 'column' as const })}>
         {press(cover, wide, tall)}
       </Box>
     )
+
+    const kin = focused ? kinOf(list, focused.id) : { line: [], called: [] }
+    const caller = kin.line[kin.line.length - 2] ?? HUB
+    const kinship = (id: string) => <Button key={`kin-${id}`} label={agentOf.get(id)?.title || w.agent} onPress={lookAt(id)} />
 
     const checklist = (plan: Task[]) =>
       plan.map(t => (
@@ -622,6 +678,14 @@ export const register: Register = (on, options) => {
                 ...(focused.usd !== undefined && focused.usd >= 0.005 ? [money(focused.usd, w)] : []),
               ].join(' · ')}
             </Text>
+            {(caller !== HUB || kin.called.length > 0) && (
+              <Box key="kin" alignItems="center" gap="xs" flexWrap="wrap">
+                {caller !== HUB && <Text size="caption" dimColor>{w.calledBy}</Text>}
+                {caller !== HUB && kinship(caller)}
+                {kin.called.length > 0 && <Text size="caption" dimColor>{w.called}</Text>}
+                {kin.called.map(kinship)}
+              </Box>
+            )}
             {focused.steps && <Text size="caption">{w.steps(focused.steps.done, focused.steps.total)}{focused.steps.note && `: ${focused.steps.note}`}</Text>}
             {focused.task && <Text maxLines={3}>{focused.task}</Text>}
             {checklist(focused.plan)}
@@ -724,7 +788,7 @@ export const register: Register = (on, options) => {
           </Box>
         ) : (
           <Box flexDirection="column" gap="xs">
-            {actors.map(a => {
+            {treeOf(actors).map(({ actor: a, depth }) => {
               const { about, time: clock, room } = row(a)
               const card = (
                 <Box key={`card-${a.id}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }} {...(a.id === focus && { backgroundColor: 'userMessageBackground' })}>
@@ -740,10 +804,16 @@ export const register: Register = (on, options) => {
                   </Box>
                 </Box>
               )
-              return a.status === 'planned' ? card : (
+              const line = a.status === 'planned' ? card : (
                 <Button key={`agent-${a.id}`} plain label={`${a.title}: ${about}`} onPress={lookAt(a.id === focus ? undefined : a.id)}>
                   {card}
                 </Button>
+              )
+              return !depth ? line : (
+                <Box key={`under-${a.id}`} alignItems="center">
+                  <Box width={Math.min(depth, 3) * 3} flexShrink={0} justifyContent="flex-end"><Text dimColor>└</Text></Box>
+                  <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
+                </Box>
               )
             })}
             {more && <Text size="caption" dimColor>{more}</Text>}

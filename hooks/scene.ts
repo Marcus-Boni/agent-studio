@@ -6,6 +6,9 @@ import { ACCENT, CAST_CSS, STATE, crab, diorama, ghost } from './cast'
 import type { Costume, Status } from './cast'
 import { ENGINE_CSS, YAW, assets, gem, group, liveBoard, livePlane, num, project, shade, xml } from './voxel'
 
+/** The main conversation's place on stage, among agents' ids. */
+export const HUB = 'hub'
+
 export type Icon = Act | 'alert'
 
 export type Actor = {
@@ -37,6 +40,64 @@ export type Shot = {
   camera: { from: Camera; to: Camera; movedAt: number }
   /** Where islands stood before the camera moved, when the stage was laid out again. */
   was?: ReadonlyMap<string, Spot>
+  light?: Light
+  /** Says who called the one under the light. */
+  sign?: Sign
+}
+
+/** How far in the dark an island is, and how far up under the light: 0 to 1. */
+type Pose = { dim: number; up: number }
+/** The house lights go down around the island under the pointer (`id`), or come back; `from` is how each stood before. */
+export type Light = { id?: string; at: number; from: ReadonlyMap<string, Pose> }
+export type Sign = { line: { name: string; color: string }[]; note: string }
+
+export const LIGHT_MS = 320
+const REST: Pose = { dim: 0, up: 0 }
+
+/** Who called `id`, from the maestro down to itself, and whom it called; one whose caller is not on stage hangs from the maestro. */
+export const kinOf = (actors: readonly Pick<Actor, 'id' | 'parent' | 'status'>[], id: string): { line: string[]; called: string[] } => {
+  const callers = new Map(actors.filter(a => a.status !== 'planned').map(a => [a.id, a.parent]))
+  const callerOf = (one: string): string => {
+    const caller = callers.get(one)
+    return caller !== undefined && callers.has(caller) ? caller : HUB
+  }
+  const line = [id]
+  while (line[0] !== undefined && line[0] !== HUB) {
+    const caller = callerOf(line[0])
+    line.unshift(line.includes(caller) ? HUB : caller)
+  }
+  return { line, called: [...callers.keys()].filter(one => one !== id && callerOf(one) === id) }
+}
+
+/** Everyone, each under whoever called it, and how deep. */
+export const treeOf = <A extends Pick<Actor, 'id' | 'parent' | 'status'>>(actors: readonly A[]): { actor: A; depth: number }[] => {
+  const seen = new Set<string>()
+  const under = (id: string, depth: number): { actor: A; depth: number }[] =>
+    kinOf(actors, id).called.flatMap(one => {
+      const actor = actors.find(a => a.id === one)
+      if (!actor || seen.has(one)) return []
+      seen.add(one)
+      return [{ actor, depth }, ...under(one, depth + 1)]
+    })
+  const called = under(HUB, 0)
+  return [...called, ...actors.filter(a => !seen.has(a.id)).map(actor => ({ actor, depth: 0 }))]
+}
+
+/** Where the light leaves each island in the end; the key '' is the room itself. */
+const aims = (actors: readonly Actor[], id: string | undefined): Map<string, Pose> => {
+  const { line, called } = id === undefined ? { line: [], called: [] } : kinOf(actors, id)
+  const kin = new Set([...line, ...called])
+  return new Map(['', HUB, ...actors.map(a => a.id)].map(one => [one, { dim: id === undefined || kin.has(one) ? 0 : 1, up: id !== undefined && one === id ? 1 : 0 }]))
+}
+
+/** How every island stands at a moment, so that a light that moves on early starts from there. */
+export const posesAt = (actors: readonly Actor[], light: Light | undefined, at: number): Map<string, Pose> => {
+  const part = light ? Math.min(1, Math.max(0, at - light.at) / LIGHT_MS) : 1
+  const eased = 1 - (1 - part) ** 3
+  return new Map([...aims(actors, light?.id)].map(([id, to]) => {
+    const from = light?.from.get(id) ?? REST
+    return [id, { dim: from.dim + (to.dim - from.dim) * eased, up: from.up + (to.up - from.up) * eased }]
+  }))
 }
 
 export const MAX_ISLANDS = 12
@@ -198,7 +259,7 @@ const chip = (accent: string, c: NonNullable<Actor['chip']>, spot: Spot, camera:
   const lean = Math.max(12 - w / 2, Math.min(w / 2 - 12, over(-Math.min(...xs)) - over(Math.max(...xs))))
   const left = lean - w / 2
   return (
-    `<g transform="scale(${num(1 / camera.zoom)})"><g class="chip${c.icon === 'alert' ? ' hot' : ''}"><rect class="glass" x="${num(left)}" y="-22" width="${num(w)}" height="21" rx="10.5" stroke="${accent}"/><path class="glass" d="M-4.5-1.6L0 3.4 4.5-1.6z"/>` +
+    `<g class="even"><g class="chip${c.icon === 'alert' ? ' hot' : ''}"><rect class="glass" x="${num(left)}" y="-22" width="${num(w)}" height="21" rx="10.5" stroke="${accent}"/><path class="glass" d="M-4.5-1.6L0 3.4 4.5-1.6z"/>` +
     `<path class="icon ${c.icon}" transform="translate(${num(left + (text ? 8 : 5.8))} -16.6) scale(1.3)" d="${ICONS[c.icon]}" stroke="${accent}"/>${text && `<text x="${num(left + 23)}" y="-7.6" font-size="11">${xml(text)}</text>`}</g></g>`
   )
 }
@@ -236,6 +297,7 @@ const confetti = (since: number): string =>
   }).join('')}</g>`
 
 const zoomTo = (c: Camera): string => `transform:scale(${String(Math.round(c.zoom * 1e4) / 1e4)}) translateY(${num(c.lift)}px)`
+const evenTo = (c: Camera): string => `transform:scale(${String(Math.round(1e4 / c.zoom) / 1e4)})`
 const panTo = (c: Camera): string => `transform:translate3d(${num(-c.x)}px,0,${num(-c.z)}px)`
 
 const seconds = (ms: number): string => num(ms / 1000)
@@ -258,6 +320,45 @@ text{fill:var(--ink)}.name{font-size:4.3px;font-weight:600;fill:#F6F1E7}.later{f
 .bit{opacity:0;animation:burst 1.7s cubic-bezier(.1,.7,.4,1) both;animation-delay:calc(var(--age)*-1)}
 @keyframes burst{0%{opacity:0;transform:none}8%{opacity:1}60%{opacity:1;transform:translate(var(--dx),var(--dy)) rotate(260deg)}100%{opacity:0;transform:translate(calc(var(--dx)*1.2),calc(var(--dy) + 26px)) rotate(520deg)}}
 .mote{width:.9px;height:.9px;border-radius:50%;background:var(--ink);opacity:0}.live .mote{animation:mote 12s linear infinite}@keyframes mote{0%,100%{opacity:0}20%,80%{opacity:.45}50%{transform:translateY(-14px)}}`
+
+// How much of an island and of the ground goes when the light is on another.
+const DARK = 0.76
+const DUSK = 0.72
+// `--k` is how far up under the light an island is: the lift and the glow along its outline both follow it.
+const LIGHT_CSS = `
+@property --k{syntax:'&lt;number&gt;';inherits:true;initial-value:0}
+.lamp{--k:var(--k1,0);opacity:var(--o1);animation:lamp ${LIGHT_MS}ms cubic-bezier(.33,1,.68,1) var(--since) both}@keyframes lamp{from{--k:var(--k0,0);opacity:var(--o0)}}
+.rim{--c:color-mix(in srgb,var(--a) calc(var(--k)*100%),transparent);filter:drop-shadow(0 0 1.1px var(--c)) drop-shadow(0 0 1.1px var(--c)) drop-shadow(0 0 8px var(--c))}
+.rise{transform:translateY(calc(var(--k)*-7px)) scale3d(calc(1 + var(--k)*.06),calc(1 + var(--k)*.06),calc(1 + var(--k)*.06))}.lift{transform:translateY(calc(var(--k)*-9px))}
+.live .comet{animation:comet 1.5s linear infinite var(--now)}@keyframes comet{from{stroke-dashoffset:7}to{stroke-dashoffset:-93}}
+.halo{opacity:0}.live .halo{animation:halo 2.4s ease-out infinite}@keyframes halo{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(1.55)}}
+.sign{animation:sign ${LIGHT_MS}ms cubic-bezier(.33,1,.68,1) var(--since) both}@keyframes sign{from{opacity:0;transform:translateY(8px)}}`
+
+/** The chain of who called whom, along the foot of the picture, and what a press does. */
+const signpost = (sign: Sign, w: number, h: number): string => {
+  const [size, gap, dot] = [13, 20, 13]
+  const room = Math.min(w - 56, 640)
+  // With little room the far end of the chain goes first: who called this one matters most.
+  const near = sign.line.slice(-Math.max(2, Math.floor((room + gap) / (84 + gap + dot))))
+  const chain = near.length < sign.line.length ? [{ name: '…', color: ACCENT.maestro }, ...near] : near
+  // Short names leave what they do not use to the long ones.
+  const share = chain.map(one => measure(one.name, size)).sort((a, b) => a - b).reduce(
+    (most, long, i) => (long < most ? most + (most - long) / Math.max(1, chain.length - i - 1) : most),
+    (room - gap * (chain.length - 1)) / chain.length - dot,
+  )
+  const names = chain.map(one => fit(one.name, size, share))
+  const wide = Math.max(names.reduce((sum, name) => sum + measure(name, size) * 1.06 + dot + gap, -gap), measure(sign.note, 11))
+  let x = (w - wide) / 2
+  const line = names.map((name, i) => {
+    const at = x
+    const isLast = i === names.length - 1
+    x += dot + measure(name, size) * 1.06 + gap
+    return `<circle cx="${num(at + 4)}" cy="20" r="4" fill="${chain[i]?.color ?? ACCENT.maestro}"/><text x="${num(at + dot)}" y="24.5" font-size="${size}"${isLast ? ' font-weight="600"' : ''}>${xml(name)}</text>` +
+      (isLast ? '' : `<path d="M${num(x - gap / 2 - 5)} 16.5l3.5 3.5-3.5 3.5" fill="none" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`)
+  }).join('')
+  return `<g transform="translate(0 ${h - 66})"><g class="sign"><rect class="glass" x="${num((w - wide) / 2 - 16)}" y="0" width="${num(wide + 32)}" height="52" rx="16" stroke="${sign.line[sign.line.length - 1]?.color ?? ACCENT.maestro}"/>${line}<text x="${num((w - wide) / 2)}" y="42" font-size="11" opacity=".7">${xml(sign.note)}</text></g></g>`
+}
+
 // A browser does not tell a picture that less motion was asked for, so the caller does.
 const CALM = '*{animation:none!important}'
 
@@ -269,12 +370,43 @@ export const scene = (shot: Shot): string => {
   const spotOf = new Map(actors.map((a, i) => [a.id, spots[i + 1] ?? home]))
   const move = (name: string) => `animation:${name} 1.1s cubic-bezier(.65,0,.2,1) -${seconds(Math.max(0, shot.at - camera.movedAt))}s both`
 
+  // Under a light the stage is drawn in layers, each flat on the screen: there is no
+  // perspective, so nothing moves, and a layer can fade or glow along its own outline.
+  const light = shot.light && (shot.light.id !== undefined || shot.at - shot.light.at < LIGHT_MS) ? shot.light : undefined
+  const aim = aims(actors, light?.id)
+  const shotFrom = (inner: string): string => `<i class="zoom"><i class="tilt"><i class="pan">${inner}</i></i></i>`
+  const lamp = (id: string, inner: string, outline = ''): string => {
+    const [from, to] = [light?.from.get(id) ?? REST, aim.get(id) ?? REST]
+    if (!from.dim && !to.dim && !from.up && !to.up) return shotFrom(inner)
+    return `<i class="lamp${outline && ' rim'}" style="--k0:${num(from.up)};--k1:${num(to.up)};--o0:${num(1 - from.dim * DARK)};--o1:${num(1 - to.dim * DARK)}${outline && `;--a:${outline}`}">${shotFrom(inner)}</i>`
+  }
+
+  // The light itself: a beam from above, the ground it lands on, and the cables it runs along, from caller to called.
+  const beam = (id: string): string => {
+    const from = light?.from.get(id)?.up ?? 0
+    const to = aim.get(id)?.up ?? 0
+    if (!id || (!from && !to)) return ''
+    const spot = spotOf.get(id) ?? home
+    const { line, called } = kinOf(actors, id)
+    const run = [...line, ...called].map(one => wires.get(one)).map(wire => wire &&
+      `<path d="${wire.d}" stroke="${wire.accent}" stroke-width="9" stroke-opacity=".22"/><path d="${wire.d}" stroke="${wire.accent}" stroke-width="2.6"/><path class="comet" pathLength="100" d="${wire.d}" stroke="#FFF8EA" stroke-width="2.6" stroke-dasharray="7 93"/>`).join('')
+    const costume = actors.find(a => a.id === id)?.costume ?? 'maestro'
+    const color = ACCENT[costume]
+    const tall = num(h / camera.to.zoom)
+    const land = `<g transform="translate(${num(spot.x)} ${num(spot.z)})"><circle r="60" fill="url(#p-${costume})"/><circle r="40" fill="none" stroke="${color}" stroke-width="1" stroke-opacity=".7"/><circle class="halo" r="40" fill="none" stroke="${color}" stroke-width="1"/></g>`
+    return `<i class="lamp" style="--o0:${num(from)};--o1:${num(to)}">${shotFrom(
+      livePlane('t', 0, -26, 0, `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${run}</g>${land}`) +
+      liveBoard(spot.x, -12, spot.z, `<linearGradient id="b-${costume}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".5"/><stop offset="1" stop-color="${color}" stop-opacity=".05"/></linearGradient><path d="M-7-${tall}H7L36 0A36 18 0 0 1-36 0z" fill="url(#b-${costume})"/>`),
+    )}</i>`
+  }
+
   const cables: string[] = []
+  const wires = new Map<string, { d: string; accent: string }>()
   const pools: string[] = [`<circle class="pool" cx="${home.x}" cy="${home.z}" r="58" fill="url(#p-maestro)"/>`]
   const used = new Set<Costume>(['maestro'])
-  const islands: { depth: number; svg: string }[] = []
-  const labels: string[] = []
-  const urgent: string[] = []
+  const islands: { id: string; depth: number; color: string; svg: string }[] = []
+  const labels: { id: string; svg: string }[] = []
+  const urgent: { id: string; svg: string }[] = []
 
   actors.forEach((a, i) => {
     const spot = spotOf.get(a.id) ?? home
@@ -291,6 +423,7 @@ export const scene = (shot: Shot): string => {
       pools.push(`<circle class="pool" cx="${spot.x}" cy="${spot.z}" r="50" fill="url(#p-${a.costume})"/>`)
     }
     pools.push(`<circle cx="${spot.x}" cy="${spot.z}" r="30" fill="url(#shade)"/>`)
+    wires.set(a.id, { d, accent })
     const above =
       a.status === 'running' ? group(0, 31, 0, gem(isAlert ? ALERT : accent))
       : a.status === 'planned' ? ''
@@ -299,21 +432,25 @@ export const scene = (shot: Shot): string => {
     const old = shot.was?.get(a.id) ?? spot
     const glide = old.x === spot.x && old.z === spot.z ? '' : `--dx:${num(old.x - spot.x)}px;--dz:${num(old.z - spot.z)}px;${move('glide')}`
     islands.push({
+      id: a.id,
       depth: spot.x + spot.z,
+      color: accent,
       svg: group(
         spot.x, 0, spot.z,
-        `<i style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${num(i * 1.3)}s)">` +
+        `<i class="rise" style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${num(i * 1.3)}s)">` +
           `${a.status === 'planned' ? ghost() : diorama(a.costume)}${nameplate(a)}${above}${party}</i></i></i>`,
       ),
     })
-    if (a.chip && isRunning) (isAlert ? urgent : labels).push(liveBoard(spot.x, 38, spot.z, chip(isAlert ? ALERT : accent, a.chip, spot, camera.to, w)))
+    if (a.chip && isRunning) (isAlert ? urgent : labels).push({ id: a.id, svg: `<i class="lift">${liveBoard(spot.x, 38, spot.z, chip(isAlert ? ALERT : accent, a.chip, spot, camera.to, w))}</i>` })
   })
 
   const isAsked = shot.maestro.chip?.icon === 'alert'
-  const maestroChip = shot.maestro.chip && shot.isLive ? liveBoard(home.x, 34, home.z, chip(isAsked ? ALERT : ACCENT.maestro, shot.maestro.chip, home, camera.to, w)) : ''
+  if (shot.maestro.chip && shot.isLive) (isAsked ? urgent : labels).push({ id: HUB, svg: `<i class="lift">${liveBoard(home.x, 34, home.z, chip(isAsked ? ALERT : ACCENT.maestro, shot.maestro.chip, home, camera.to, w))}</i>` })
   islands.push({
+    id: HUB,
     depth: home.x + home.z,
-    svg: group(home.x, 0, home.z, `<i class="sway" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${diorama('maestro')}</i>`),
+    color: ACCENT.maestro,
+    svg: group(home.x, 0, home.z, `<i class="rise"><i class="sway" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${diorama('maestro')}</i></i>`),
   })
   islands.sort((a, b) => a.depth - b.depth)
 
@@ -326,18 +463,37 @@ export const scene = (shot: Shot): string => {
     .join('')
   const glow = [...used].map(c => `<radialGradient id="p-${c}"><stop stop-color="${ACCENT[c]}" stop-opacity=".42"/><stop offset=".5" stop-color="${ACCENT[c]}" stop-opacity=".12"/><stop offset="1" stop-color="${ACCENT[c]}" stop-opacity="0"/></radialGradient>`).join('')
   const ground = `<g transform="translate(${num(camera.to.x)} ${num(camera.to.z)})" mask="url(#far)"><rect x="-420" y="-420" width="840" height="840" fill="url(#dots)"/></g>${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
-  const world = livePlane('t', 0, -26, 0, ground) + islands.map(one => one.svg).join('') + motes + labels.join('') + maestroChip + urgent.join('')
+  const floats = [...labels, ...urgent]
+  const drawn = (list: { id: string; svg: string }[], ids: string[]): string => list.filter(one => ids.includes(one.id)).map(one => one.svg).join('')
+  // Islands that fade alike share a layer, the darkest at the back and the one under the light in front.
+  const alike = new Map<string, string[]>()
+  for (const { id } of islands) {
+    const key = JSON.stringify([light?.from.get(id), aim.get(id)])
+    alike.set(key, [...(alike.get(key) ?? []), id])
+  }
+  const layers = [...alike.values()].map(ids => ({ ids, first: ids[0] ?? HUB, to: aim.get(ids[0] ?? HUB) ?? REST })).sort((a, b) => b.to.dim - a.to.dim || a.to.up - b.to.up)
+  const world = light
+    ? shotFrom(livePlane('t', 0, -26, 0, ground)) +
+      `<b class="lamp" style="width:${w}px;height:${h}px;background:var(--sky);--o0:${num((light.from.get('')?.dim ?? 0) * DUSK)};--o1:${num((aim.get('')?.dim ?? 0) * DUSK)}"/>` +
+      [...aim.keys()].map(beam).join('') +
+      layers.map(({ ids, first, to }) =>
+        to.up || light.from.get(first)?.up
+          ? lamp(first, drawn(islands, ids), islands.find(one => one.id === first)?.color) + lamp(first, drawn(floats, ids))
+          : lamp(first, drawn(islands, ids) + drawn(floats, ids)),
+      ).join('') +
+      shotFrom(motes)
+    : shotFrom(livePlane('t', 0, -26, 0, ground) + islands.map(one => one.svg).join('') + motes + floats.map(one => one.svg).join(''))
   const { css, defs } = assets(world)
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${shot.isLive ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s">` +
-    `<style>${ENGINE_CSS}${STAGE_CSS}${CAST_CSS}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
-    `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to)};${move('pan')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from)}}}</style>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${shot.isLive ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s;--since:-${seconds(light ? Math.max(0, shot.at - light.at) : 0)}s">` +
+    `<style>${ENGINE_CSS}${STAGE_CSS}${light ? LIGHT_CSS : ''}${CAST_CSS}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
+    `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
     `<defs>${defs}${glow}<radialGradient id="sky" cy=".42" r=".8"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--deep)"/></radialGradient>` +
     `<radialGradient id="shade"><stop stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
     `<radialGradient id="fade"><stop offset=".25" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><mask id="far" maskUnits="userSpaceOnUse" x="-420" y="-420" width="840" height="840"><circle r="420" fill="url(#fade)"/></mask>` +
     `<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".7" fill="var(--dot)"/></pattern><clipPath id="card"><rect width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
-    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/><foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml"><i class="zoom"><i class="tilt"><i class="pan">${world}</i></i></i></div></foreignObject></g></svg>`
+    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/><foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
   )
 }
 
