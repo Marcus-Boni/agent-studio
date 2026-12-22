@@ -1,5 +1,7 @@
 # Agent Studio
 
+[![Test](https://github.com/Marcus-Boni/agent-studio/actions/workflows/test.yml/badge.svg)](https://github.com/Marcus-Boni/agent-studio/actions/workflows/test.yml)
+
 Watch your subagents work. Agent Studio is a side panel for Claude Code that puts every agent on its own island of a live 3D stage, in costume, with what it is doing right now, how far along it is, and whether it needs you.
 
 ![Agent Studio playing its demo](assets/demo.webp)
@@ -67,7 +69,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-`hooks/register.tsx` listens and draws, `crew.ts` holds the logic, `scene.ts`, `cast.ts` and `voxel.ts` make the 3D, and `words.ts` has every text in each language. Issues and pull requests are welcome.
+`hooks/register.tsx` listens and draws, `crew.ts` holds the logic, `scene.ts`, `cast.ts` and `voxel.ts` make the 3D, and `words.ts` has every text in each language. Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 
