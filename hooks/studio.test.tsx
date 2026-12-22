@@ -7,7 +7,7 @@ import { costumeOf } from './cast'
 import type { Costume } from './cast'
 import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { LIGHT_MS, MAX_ISLANDS, MIDDLE, hits, kinOf, layout, posesAt, scene, treeOf } from './scene'
+import { closeUp, hits, kinOf, layout, LIGHT_MS, MAX_ISLANDS, MIDDLE, posesAt, scene, treeOf } from './scene'
 import type { Hit } from './scene'
 import { YAW, project, yawAt } from './voxel'
 import type { Actor } from './scene'
@@ -551,6 +551,12 @@ test('the fullest stage fits the image limit', () => {
     expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
     expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
   }
+  // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
+  const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
+  const flight = scene({ ...shot, camera: { from: overview, to: near, movedAt: T0 } })
+  const scales = [...flight.matchAll(/even\{(?:from\{)?transform:scale\(([\d.]+)\)/g)].map(found => Number(found[1]))
+  expect(scales).toEqual([near, overview].map(({ zoom }) => Math.round(1e4 / zoom) / 1e4))
+  expect(flight).toContain('<g class="even"><g class="chip')
   // A narrow panel keeps the end of the chain, in names one can read.
   const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
   const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
@@ -896,7 +902,8 @@ test('the light goes to the island under the pointer, and says who called it', a
   // A press that slid off is taken back; one that did not goes close, and its caller is one press away.
   await point(ui, 'up', 'a2', -3)
   expect(await ui.find({ key: 'detail' })).toBeUndefined()
-  await point(ui, 'up', 'a2')
+  // The size a sensor is told is rounded down: its last part of a cell is still the island.
+  await point(ui, 'up', 'a2', 0.5)
   expect(await ui.find({ key: 'kin' })).toBeDefined()
   await ui.press({ key: 'kin-a1' })
   expect(await ui.find({ key: 'kin-a2' })).toBeDefined()
