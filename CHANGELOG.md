@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 (2026-12-22)
+
+- A line above the prompt says how the agents are doing, and who needs you, while the studio is not in sight. It can be hidden, or turned off with the option "Line above the prompt"
+- History: the last 12 jobs of each project can be put back on stage, with their recap and timeline
+- An agent that stopped early says why (interrupted, refused, API error or context limit, session closed) and what its last step was
+- The crew list shows how full each agent's context is, in amber from 80%
+- An agent alone on stage shows its details without a click
+
 ## 1.0.2 (2026-12-22)
 
 - Under the pointer the app tints only the island, not the ground around it, and nothing when the camera is close up; "Show all" goes back

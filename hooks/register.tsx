@@ -1,18 +1,18 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Hub, Task, View } from '../types'
+import type { Agent, Hub, Job, Step, Task, View } from '../types'
 import { ACCENT, costumeOf } from './cast'
 import type { Costume, Status } from './cast'
 import {
-  RESTING, alertsOf, barsOf, castOf, countsOf, doing, doneOf, ended, flowOf, held, isAsking, modelName, newcomer, paced, planOf,
-  progressOf, recapLines, recapOf, reported, runsOf, starOf, stillOnStage, tell, thinking, touched, usual, working,
+  NEWS_MS, RESTING, alertsOf, barsOf, castOf, countsOf, doing, doneOf, ended, filed, flowOf, held, isAsking, isNews, jobOf, jobsOf, lastEnd,
+  modelName, newcomer, paced, planOf, progressOf, recapLines, recapOf, reported, roomOf, runsOf, starOf, stillOnStage, tell, thinking, touched, usual, working,
 } from './crew'
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
 import { MAX_ISLANDS, clear, closeUp, hits, layout, portrait, scene, sweep } from './scene'
 import type { Actor, Camera, Spot } from './scene'
-import { REPORT, WORDS, kilo, langOf, money, span } from './words'
+import { REPORT, WORDS, kilo, langOf, money, span, when } from './words'
 import type { Lang, Words } from './words'
 
 const PANE = 'studio'
@@ -26,6 +26,7 @@ const agents = atom({ plugin: 'agent-studio', key: 'agents' } as const, [], { sh
 const hub = atom({ plugin: 'agent-studio', key: 'hub' } as const, RESTING, { shape: 'hub-1' })
 const view = atom({ plugin: 'agent-studio', key: 'view' } as const, { wasOpened: false }, { shape: 'view-1' })
 const pace = atom({ plugin: 'agent-studio', key: 'pace' } as const, {}, { shape: 'pace-1' })
+const jobs = atom({ plugin: 'agent-studio', key: 'jobs' } as const, [], { shape: 'jobs-1' })
 const now = atom({ plugin: 'agent-studio', key: 'now' } as const, 0)
 
 /** savvy-flow's plan and each worker's steps; nothing when that plugin is not installed. */
@@ -56,8 +57,18 @@ const change = ($: EngineInterface, id: string, at: number, fn: (a: Agent) => Ag
     return known ? list.map(a => (a === known ? fn(a) : a)) : held([...list, fn(newcomer(id, at))])
   })
 
+/** Rewrites the history on disk, which every project shares, and shows this one's part of it. */
+// shortcut: two sessions that end a job in the same instant keep one of the two; `ifVersion` if that is ever missed.
+async function file($: EngineInterface, fn: (all: Job[], project: string) => Job[]): Promise<void> {
+  const project = await $.session.root()
+  const all = jobsOf(await $.store.get('jobs'))
+  const next = fn(all, project)
+  if (next !== all) await $.store.set('jobs', next)
+  await update($, jobs, () => next.filter(job => job.project === project))
+}
+
 let ticker: { cancel: () => void } | undefined
-/** Once a second while something moves: the clocks on screen. */
+/** Once a second while something moves: the clocks on screen. Every 15 for the line above the prompt, which shows none. */
 function tick($: EngineInterface): void {
   ticker ??= $.clock.every(1000, () => {
     void (async () => {
@@ -65,9 +76,11 @@ function tick($: EngineInterface): void {
       const { demoAt } = await read($, view)
       const isDemoOver = demoAt !== undefined && at - demoAt > DEMO_MS
       if (isDemoOver) await update($, view, v => ({ wasOpened: v.wasOpened }))
-      if ((await $.ui.panes()).some(pane => pane.isPlaced)) await update($, now, () => at)
-      const isBusy = (await read($, hub)).isBusy || (await read($, agents)).some(a => a.status === 'running')
-      if (!isBusy && (demoAt === undefined || isDemoOver)) {
+      const list = await read($, agents)
+      const isBusy = (await read($, hub)).isBusy || list.some(a => a.status === 'running') || at - lastEnd(list) < NEWS_MS
+      const isLast = !isBusy && (demoAt === undefined || isDemoOver)
+      if (isLast || at - (await read($, now)) >= 15_000 || (await $.ui.panes()).some(pane => pane.isPlaced)) await update($, now, () => at)
+      if (isLast) {
         ticker?.cancel()
         ticker = undefined
       }
@@ -100,13 +113,14 @@ const follow: Register = (on, options) => {
     // Left running by a session that ended; one that is in fact alive wakes at its next step.
     const alive = new Set((await $.agent.list()).filter(a => a.taskStatus === 'running').map(a => a.id))
     const at = await $.clock.now()
-    await update($, agents, list => list.map((a): Agent => (a.status === 'running' && !alive.has(a.id) ? { ...a, status: 'failed', endedAt: a.heardAt } : a)))
+    await update($, agents, list => list.map((a): Agent => (a.status === 'running' && !alive.has(a.id) ? { ...a, status: 'failed', why: 'lost', endedAt: a.heardAt } : a)))
     await update($, hub, h => ({ ...RESTING, plan: h.plan }))
     const past = await $.store.get('pace')
     if (typeof past === 'object' && past !== null) {
       const sane = Object.entries(past).filter((entry): entry is [string, number[]] => Array.isArray(entry[1]) && entry[1].every(n => typeof n === 'number'))
       await update($, pace, () => Object.fromEntries(sane))
     }
+    await file($, all => all).catch(() => undefined)
     if (alive.size) {
       await update($, now, () => at)
       tick($)
@@ -136,7 +150,9 @@ const follow: Register = (on, options) => {
     await update($, now, () => at)
     tick($)
     if (options.notify === 'on') await $.ui.cancelNotify('over')
-    if (!(await read($, view)).wasOpened) {
+    const seen = await read($, view)
+    if (seen.jobAt !== undefined) await update($, view, ({ jobAt: _, focus: __, tab: ___, ...v }) => v)
+    if (!seen.wasOpened) {
       await update($, view, v => ({ ...v, wasOpened: true }))
       if (options.autoOpen !== 'off') void $.ui.open({ id: PANE, title: TITLE })
     }
@@ -228,13 +244,15 @@ const follow: Register = (on, options) => {
       return next(e)
     }
     const usd = (await $.agent.list()).find(a => a.id === id)?.cost?.usd
-    await change($, id, at, a => ({ ...ended(a, e.reason === 'answer', e.answer, at), ...(usd !== undefined && { usd }) }))
+    await change($, id, at, a => ({ ...ended(a, e.reason, e.answer, at), ...(usd !== undefined && { usd }) }))
     const list = await read($, agents)
     const one = list.find(a => a.id === id)
     if (one?.status === 'done' && one.type) {
       await update($, pace, p => paced(p, one.type, at - one.startedAt))
       await $.store.set('pace', await read($, pace))
     }
+    // A history that could not be written costs the agent's answer nothing.
+    if (list.every(a => a.status !== 'running')) await file($, (all, project) => filed(all, jobOf(project, list))).catch(() => undefined)
     if (options.notify === 'on' && list.every(a => a.status !== 'running')) {
       const w = WORDS[await speak($, options.language)]
       // Held a moment: a workflow's next agent may be about to start.
@@ -315,7 +333,7 @@ const recapText = (list: readonly Agent[], at: number, w: Words): string => {
     head,
     facts.join(' · '),
     '',
-    ...list.map(a => `${GLYPH[a.status]} ${a.title || w.agent} · ${span((a.endedAt ?? at) - a.startedAt, w)}${a.status === 'failed' ? ` · ${w.states.failed}` : ''}`),
+    ...list.map(a => `${GLYPH[a.status]} ${a.title || w.agent} · ${span((a.endedAt ?? at) - a.startedAt, w)}${a.status === 'failed' ? ` · ${a.why ? w.stopped[a.why] : w.states.failed}` : ''}`),
     ...(files.length ? ['', `${w.files}: ${files.join(', ')}`] : []),
   ].join('\n')
 }
@@ -338,6 +356,50 @@ export const register: Register = (on, options) => {
     return { text: !isPlaced ? w.noPane : isDemo ? w.demoOn : w.opened }
   })
 
+  // The studio in one line, for when it is not in sight.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (options.band === 'off' || e.props.hasSurvey) return next(e)
+    const list = await read($, agents)
+    const { hushedAt = 0 } = await read($, view)
+    const { waitingAt } = await read($, hub)
+    const at = Math.max(await read($, now), await $.clock.now())
+    const w = WORDS[await speak($, options.language)]
+    const alerts = alertsOf(list, waitingAt, at, ms => span(ms, w))
+    if (!isNews(list, alerts, hushedAt, at) || (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced && pane.isShown)) return next(e)
+
+    const tally = (['running', 'done', 'failed'] as const).flatMap(s => {
+      const n = list.filter(a => a.status === s).length
+      return n ? [w.tally[s](n)] : []
+    }).join(' · ')
+    const isOver = list.every(a => a.status !== 'running')
+    const alert = alerts[0]
+    // Whoever needs the person first, then who is at work.
+    const shown = list.filter(a => isOver || a.status === 'running').sort((a, b) => Number(b.id === alert?.id) - Number(a.id === alert?.id)).slice(0, 4)
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const faces = async () => {
+      if (e.surface !== 'desktop' && e.surface !== 'vscode') return null
+      const { Svg } = $.ui.resolve(e)
+      const isCalm = (await $.settings.read({ key: 'prefersReducedMotion' })) === true
+      return shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status, isCalm)} alt={a.title || w.agent} width={24} height={24} />)
+    }
+    return (
+      <Box alignItems="center" gap="sm">
+        <Box flexShrink={0} gap="xs">{await faces()}</Box>
+        <Box flexShrink={alert ? 6 : 1} minWidth={0}><Text wrap="truncate">{isOver ? `${tally} · ${recapLines(list, at, w).head}` : tally}</Text></Box>
+        {alert && <Box flexShrink={1} minWidth={0}><Text color={AMBER} wrap="truncate">{list.find(a => a.id === alert.id)?.title || w.agent} {w.why[alert.kind](alert.about)}</Text></Box>}
+        <Button
+          key="band-open"
+          label={w.openStudio}
+          onPress={async () => {
+            const { isPlaced } = await $.ui.open({ id: PANE, title: TITLE })
+            if (!isPlaced) $.ui.toast(w.noPane)
+          }}
+        />
+        <Button key="band-hide" label={w.hide} plain dimColor onPress={async () => { const hushedAt = await $.clock.now(); await update($, view, v => ({ ...v, hushedAt })) }} />
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const lang = await speak($, options.language)
     const w = WORDS[lang]
@@ -345,7 +407,9 @@ export const register: Register = (on, options) => {
     const at = Math.max(await read($, now), await $.clock.now())
     const seen: View = await read($, view)
     const isDemo = seen.demoAt !== undefined
-    const job = seen.demoAt === undefined ? { agents: await read($, agents), hub: await read($, hub), ...(await savvy($)) } : demo(seen.demoAt, at, lang)
+    const past = isDemo ? [] : await read($, jobs)
+    const old = past.find(one => one.startedAt === seen.jobAt)
+    const job = old ? { agents: old.agents, hub: RESTING, flow: null, runs: [] } : seen.demoAt === undefined ? { agents: await read($, agents), hub: await read($, hub), ...(await savvy($)) } : demo(seen.demoAt, at, lang)
     const { agents: list, flow, runs } = job
     const boss: Hub = job.hub
     const usualOf = await read($, pace)
@@ -367,7 +431,7 @@ export const register: Register = (on, options) => {
       ...(boss.plan.length ? [w.plan(doneOf(boss.plan), boss.plan.length)] : []),
     ].join(' · ')
 
-    const row = (a: Actor): { about: string; time: string } => {
+    const row = (a: Actor): { about: string; time: string; room?: number } => {
       const agent = agentOf.get(a.id)
       const role = w.roles[a.costume]
       if (!agent) return { about: `${role} · ${w.states[a.status]}`, time: '' }
@@ -375,8 +439,9 @@ export const register: Register = (on, options) => {
       const acts = Object.values(agent.acts).reduce((sum, n) => sum + n, 0)
       const often = a.status === 'running' && !steps ? usual(usualOf, agent.type) : undefined
       return {
-        about: [role, a.chip?.text ?? w.states[a.status], ...(often ? [w.usual(time(often))] : [])].join(' · '),
+        about: [role, a.chip?.text ?? (agent.why ? w.stopped[agent.why] : w.states[a.status]), ...(often ? [w.usual(time(often))] : [])].join(' · '),
         time: [...(steps ? [`${steps.done}/${steps.total}`] : a.status === 'running' && acts ? [w.actions(acts)] : []), time((agent.endedAt ?? at) - agent.startedAt)].join(' · '),
+        ...(a.status === 'running' && { room: roomOf(agent) }),
       }
     }
 
@@ -406,7 +471,9 @@ export const register: Register = (on, options) => {
     const hasStage = e.surface !== 'mobile'
     const isCalm = (await $.settings.read({ key: 'prefersReducedMotion' })) === true
     const focus = seen.focus === HUB || (seen.focus !== undefined && agentOf.has(seen.focus)) ? seen.focus : undefined
-    const focused = focus === undefined ? undefined : agentOf.get(focus)
+    // One alone for a moment shows its details unasked: there is room, and nobody else to pick.
+    const lone = list.length === 1 && !planned.length && list[0] && at - list[0].startedAt >= 3000 ? list[0] : undefined
+    const focused = focus === undefined ? lone : agentOf.get(focus)
     const star = seen.isFollowing ? starOf(list, alerts, at) : undefined
     const target = focus ?? star
 
@@ -485,7 +552,9 @@ export const register: Register = (on, options) => {
 
     const segment = Math.max(8, Math.floor(wide / Math.max(1, actors.length)) - 4)
 
-    const isTimeline = seen.tab === 'timeline'
+    // An empty stage shows what was there before.
+    const tab = !past.length && seen.tab === 'history' ? undefined : list.length || !past.length ? seen.tab : 'history'
+    const isTimeline = tab === 'timeline'
     const origin = Math.min(...list.map(a => a.startedAt))
     const horizon = Math.max(1, Math.max(...list.map(a => a.endedAt ?? at)) - origin)
 
@@ -494,9 +563,10 @@ export const register: Register = (on, options) => {
         <Box justifyContent="space-between" alignItems="center" gap="sm">
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Text size="heading" weight="semibold" wrap="truncate">{headline || w.empty}</Text>
-            <Text size="caption" dimColor tabular wrap="truncate">{[...(isDemo ? [w.demoHint] : []), ...(caption ? [caption] : isDemo ? [] : [w.emptyHint])].join(' · ')}</Text>
+            <Text size="caption" dimColor tabular wrap="truncate">{[...(isDemo ? [w.demoHint] : old ? [when(old.startedAt, lang)] : []), ...(caption ? [caption] : isDemo ? [] : [w.emptyHint])].join(' · ')}</Text>
           </Box>
           {focus !== undefined ? <Button key="all" label={w.showAll} onPress={lookAt(undefined)} />
+          : old ? <Button key="back" label={w.back} onPress={look(({ jobAt: _, tab: __, ...v }) => v)} />
           : !list.length && !isDemo ? <Button key="demo" label={w.playDemo} onPress={() => startDemo($)} />
           : hasStage && tally('running') > 1 && (
             <Button key="follow" label={seen.isFollowing ? w.unfollow : w.follow} onPress={look(({ isFollowing, ...v }) => ({ ...v, ...(!isFollowing && { isFollowing: true as const }) }))} />
@@ -542,7 +612,7 @@ export const register: Register = (on, options) => {
                   {[w.roles[costumeOf(focused.type, focused.title)], focused.type, modelName(focused.model)].filter(Boolean).join(' · ')}
                 </Text>
               </Box>
-              {!isDemo && <Button key="talk" label={w.talk} onPress={talkTo(focused.id)} />}
+              {!isDemo && !old && <Button key="talk" label={w.talk} onPress={talkTo(focused.id)} />}
             </Box>
             <Text size="caption" dimColor tabular>
               {[
@@ -554,7 +624,12 @@ export const register: Register = (on, options) => {
             {focused.steps && <Text size="caption">{w.steps(focused.steps.done, focused.steps.total)}{focused.steps.note && `: ${focused.steps.note}`}</Text>}
             {focused.task && <Text maxLines={3}>{focused.task}</Text>}
             {checklist(focused.plan)}
-            {focused.log.slice(-5).map(s => (
+            {focused.why && (
+              <Text size="caption" color={RED}>
+                {[w.stopped[focused.why], ...(focused.log.length && !old ? [w.stoppedAt(tell(focused.log[focused.log.length - 1] as Step, w))] : [])].join(' · ')}
+              </Text>
+            )}
+            {!old && focused.log.slice(-5).map(s => (
               <Box justifyContent="space-between" gap="sm">
                 <Text size="footnote" wrap="truncate">{tell(s, w)}</Text>
                 <Text size="footnote" dimColor tabular>{time((s.endedAt ?? focused.endedAt ?? at) - s.at)}</Text>
@@ -584,14 +659,39 @@ export const register: Register = (on, options) => {
           </Box>
         )}
 
-        {list.length > 0 && (
+        {(list.length > 0 || past.length > 0) && (
           <Box key="tabs" gap="sm">
-            <Button key="tab-crew" label={w.crew} plain dimColor={isTimeline} onPress={look(({ tab: _, ...v }) => v)} />
-            <Button key="tab-timeline" label={w.timeline} plain dimColor={!isTimeline} onPress={look(v => ({ ...v, tab: 'timeline' }))} />
+            {list.length > 0 && <Button key="tab-crew" label={w.crew} plain dimColor={tab !== undefined} onPress={look(({ tab: _, ...v }) => v)} />}
+            {list.length > 0 && <Button key="tab-timeline" label={w.timeline} plain dimColor={!isTimeline} onPress={look(v => ({ ...v, tab: 'timeline' }))} />}
+            {past.length > 0 && <Button key="tab-history" label={w.history} plain dimColor={tab !== 'history'} onPress={look(v => ({ ...v, tab: 'history' }))} />}
           </Box>
         )}
 
-        {isTimeline && list.length > 0 ? (
+        {tab === 'history' ? (
+          <Box key="history" flexDirection="column" gap="xs">
+            {past.map(one => {
+              const { head } = recapLines(one.agents, one.startedAt, w)
+              const titles = one.agents.map(a => a.title || w.agent).join(', ')
+              const lost = one.agents.filter(a => a.status === 'failed').length
+              return (
+                <Button key={`job-${one.startedAt}`} plain label={`${when(one.startedAt, lang)}: ${titles}`} onPress={look(({ focus: _, tab: __, isFollowing: ___, ...v }) => ({ ...v, jobAt: one.startedAt }))}>
+                  <Box key={`past-${one.startedAt}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }}>
+                    <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                      <Text weight="medium" wrap="truncate">{titles}</Text>
+                      <Text size="caption" dimColor wrap="truncate">{head}</Text>
+                      {lost > 0 && <Text size="caption" color={RED} wrap="truncate">{w.tally.failed(lost)}</Text>}
+                    </Box>
+                    <Text size="caption" dimColor tabular>{when(one.startedAt, lang)}</Text>
+                  </Box>
+                </Button>
+              )
+            })}
+            <Button key="clear-history" label={w.clearHistory} plain dimColor onPress={async () => {
+              await update($, view, ({ jobAt: _, tab: __, ...v }) => v)
+              await file($, (all, project) => all.filter(one => one.project !== project))
+            }} />
+          </Box>
+        ) : isTimeline && list.length > 0 ? (
           <Box key="timeline" flexDirection="column" gap="xs">
             <Box gap="md" flexWrap="wrap">
               {(['look', 'edit', 'run', 'other'] as const).map(phase => (
@@ -624,7 +724,7 @@ export const register: Register = (on, options) => {
         ) : (
           <Box flexDirection="column" gap="xs">
             {actors.map(a => {
-              const { about, time: clock } = row(a)
+              const { about, time: clock, room } = row(a)
               const card = (
                 <Box key={`card-${a.id}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }} {...(a.id === focus && { backgroundColor: 'userMessageBackground' })}>
                   {hasStage && <Svg source={face(a.costume, a.status, isCalm)} alt={w.roles[a.costume]} width={44} height={44} />}
@@ -633,7 +733,10 @@ export const register: Register = (on, options) => {
                     <Text size="caption" dimColor wrap="truncate">{about}</Text>
                     {a.status === 'running' && a.progress !== undefined && <Box width="100%" marginTop="xs">{bar(a, 0.3)}</Box>}
                   </Box>
-                  <Text size="caption" dimColor tabular>{clock}</Text>
+                  <Box flexDirection="column" alignItems="flex-end" flexShrink={0}>
+                    <Text size="caption" dimColor tabular>{clock}</Text>
+                    {room !== undefined && <Text size="footnote" tabular {...(room >= 80 ? { color: AMBER } : { dimColor: true })}>{w.room(room)}</Text>}
+                  </Box>
                 </Box>
               )
               return a.status === 'planned' ? card : (

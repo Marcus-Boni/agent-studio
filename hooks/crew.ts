@@ -1,6 +1,6 @@
 // What the agents did, turned into what the studio shows. No engine calls here.
 
-import type { Act, Agent, AlertKind, Hub, Step, Task } from '../types'
+import type { Act, Agent, AlertKind, Hub, Job, Step, Task, Why } from '../types'
 import { costumeOf } from './cast'
 import { MAX_ISLANDS } from './scene'
 import type { Actor } from './scene'
@@ -76,7 +76,7 @@ export const newcomer = (id: string, at: number): Agent => ({
 
 /** It went back to its model: its tools are over, and any permission it asked for is settled. */
 export const thinking = (a: Agent, at: number): Agent => {
-  const { endedAt: _, askedAt: __, ...rest } = a
+  const { endedAt: _, askedAt: __, why: ___, ...rest } = a
   return { ...rest, status: 'running', heardAt: at, log: close(a.log, at) }
 }
 
@@ -98,9 +98,9 @@ export const working = (a: Agent, uses: readonly Use[], at: number): Agent => {
 export const touched = (a: Agent, path: unknown): Agent =>
   typeof path === 'string' && path ? { ...a, files: [...new Set([...a.files, path.replace(/\\/g, '/')])].slice(-60) } : a
 
-export const ended = (a: Agent, isAnswer: boolean, answer: string, at: number): Agent => {
-  const { askedAt: _, ...rest } = a
-  return { ...rest, status: isAnswer ? 'done' : 'failed', endedAt: at, heardAt: at, log: close(a.log, at), answer: answer.slice(0, 600) }
+export const ended = (a: Agent, reason: 'answer' | Why, answer: string, at: number): Agent => {
+  const { askedAt: _, why: __, ...rest } = a
+  return { ...rest, ...(reason === 'answer' ? { status: 'done' } : { status: 'failed', why: reason }), endedAt: at, heardAt: at, log: close(a.log, at), answer: answer.slice(0, 600) }
 }
 
 /** What it is doing now: the call under way, or thinking between calls. */
@@ -220,6 +220,16 @@ export const alertsOf = (agents: readonly Agent[], waitingAt: number | undefined
     .sort((a, b) => rank.indexOf(a.kind) - rank.indexOf(b.kind))
 }
 
+/** How long the line above the prompt keeps the end of a job. */
+export const NEWS_MS = 60_000
+export const lastEnd = (agents: readonly Agent[]): number => Math.max(0, ...agents.map(a => a.endedAt ?? 0))
+/** Whether that line has something to say that the person has not hidden. */
+export const isNews = (agents: readonly Agent[], alerts: readonly Alert[], hushedAt: number, now: number): boolean => {
+  const running = agents.filter(a => a.status === 'running')
+  if (running.length) return running.some(a => a.startedAt > hushedAt) || alerts.some(a => a.kind === 'asks')
+  return lastEnd(agents) > hushedAt && now - lastEnd(agents) < NEWS_MS
+}
+
 // ---------------------------------------------------------------------------
 // The cast, the timeline and the recap.
 
@@ -336,6 +346,47 @@ export const recapLines = (list: readonly Agent[], at: number, w: Words): { head
     ],
     files: r.files.map(file => file.split('/').pop() ?? file),
   }
+}
+
+/** How full its context is, in percent; nothing before its first answer. */
+export const roomOf = (a: Agent): number | undefined => (a.tokens && a.window ? Math.min(100, Math.round((a.tokens / a.window) * 100)) : undefined)
+
+// ---------------------------------------------------------------------------
+// The history, on disk.
+
+export const jobOf = (project: string, agents: readonly Agent[]): Job => ({
+  project,
+  startedAt: Math.min(...agents.map(a => a.startedAt)),
+  agents: agents.map(({ task: _, answer: __, plan: ___, steps: ____, ...a }) => ({
+    ...a,
+    task: '',
+    plan: [],
+    log: a.log.map(({ act, at, endedAt }) => ({ act, what: '', at, ...(endedAt !== undefined && { endedAt }) })),
+    files: a.files.map(base),
+  })),
+})
+
+const isNumbers = (r: Record<string, unknown>, keys: readonly string[]): boolean => keys.every(key => typeof r[key] === 'number')
+/** What the disk holds, less what this version cannot read. */
+export const jobsOf = (v: unknown): Job[] =>
+  (Array.isArray(v) ? v : []).filter(isRecord).flatMap((job): Job[] => {
+    const agents = (Array.isArray(job.agents) ? job.agents : []).filter(isRecord).filter(
+      a =>
+        typeof a.id === 'string' && typeof a.title === 'string' && typeof a.type === 'string' && (a.status === 'done' || a.status === 'failed') &&
+        isNumbers(a, ['startedAt', 'endedAt', 'written']) && Array.isArray(a.files) && a.files.every(file => typeof file === 'string') &&
+        Array.isArray(a.log) && a.log.every(step => isRecord(step) && typeof step.act === 'string' && typeof step.at === 'number'),
+    )
+    return typeof job.project === 'string' && typeof job.startedAt === 'number' && agents.length
+      ? [{ project: job.project, startedAt: job.startedAt, agents: agents.map((a): Agent => ({ ...newcomer(a.id as string, a.startedAt as number), ...a })) }]
+      : []
+  })
+
+const JOBS = 12
+/** The history with this job on top, in the place of what was kept of it when it seemed over. */
+export const filed = (jobs: readonly Job[], job: Job): Job[] => {
+  const ids = new Set(job.agents.map(a => a.id))
+  const rest = jobs.filter(old => !old.agents.every(a => ids.has(a.id)))
+  return [job, ...rest.filter(old => old.project === job.project).slice(0, JOBS - 1), ...rest.filter(old => old.project !== job.project).slice(0, JOBS * 4)]
 }
 
 export const modelName = (id: string): string => {

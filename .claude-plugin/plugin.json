@@ -1,6 +1,6 @@
 {
   "name": "agent-studio",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Watch your subagents work on a live 3D stage: real progress, alerts, a timeline and a recap of every job.",
   "author": {
     "name": "Marcus Boni",
@@ -37,6 +37,16 @@
       "type": "string",
       "title": "Open by itself",
       "description": "Opens the studio when the first agent of a session starts",
+      "default": "on",
+      "options": [
+        "on",
+        "off"
+      ]
+    },
+    "band": {
+      "type": "string",
+      "title": "Line above the prompt",
+      "description": "While agents work and the studio is not in sight, says how they are doing and who needs you",
       "default": "on",
       "options": [
         "on",

@@ -39,12 +39,20 @@ export type Agent = {
   /** When a call of its last had to be asked about; cleared once it moves on. */
   askedAt?: number
   answer?: string
+  /** Why it stopped before its answer; `lost` when the session closed under it. */
+  why?: Why
 }
+
+export type Why = 'aborted' | 'refusal' | 'error' | 'lost'
+
+/** A finished job, as the history keeps it: who, how long and how it went, without prompts, commands or answers. */
+export type Job = { project: string; startedAt: number; agents: Agent[] }
 
 /** The main conversation, drawn as the maestro; `waitingAt` is since when a prompt of anyone's waits on the person. */
 export type Hub = { isBusy: boolean; waitingAt?: number; askedAt?: number; step?: Step; plan: Task[] }
 
-export type View = { focus?: string; demoAt?: number; isFollowing?: true; tab?: 'timeline'; wasOpened: boolean }
+/** `hushedAt`: when the person hid the line above the prompt; only what comes after it is news. `jobAt`: the past job on stage. */
+export type View = { focus?: string; demoAt?: number; isFollowing?: true; tab?: 'timeline' | 'history'; wasOpened: boolean; hushedAt?: number; jobAt?: number }
 
 export type AlertKind = 'asks' | 'quiet' | 'loop' | 'clash'
 
@@ -56,6 +64,8 @@ declare module 'claude-code' {
       view: Shaped<View>
       /** How long the last agents of each type took, in milliseconds. */
       pace: Shaped<Record<string, number[]>>
+      /** This project's last jobs, newest first. */
+      jobs: Shaped<Job[]>
       now: number
     }
     /** Another plugin's, read when it is installed; its shape is checked, not trusted. */

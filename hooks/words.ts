@@ -1,6 +1,6 @@
 // Everything the mod says, in each language it speaks.
 
-import type { Act, AlertKind } from '../types'
+import type { Act, AlertKind, Why } from '../types'
 import type { Costume, Status } from './cast'
 
 export type Lang = 'en' | 'pt' | 'es'
@@ -48,6 +48,8 @@ const en = {
   plan: (done: number, total: number) => `Claude's plan: ${done} of ${total}`,
   steps: (done: number, total: number) => `step ${done} of ${total}`,
   usual: (time: string) => `usually ${time}`,
+  openStudio: 'Open studio',
+  hide: 'Hide',
   showAll: 'Show all',
   playDemo: 'Play demo',
   follow: 'Follow the action',
@@ -56,6 +58,12 @@ const en = {
   noTalk: (why: string) => `Could not open the chat: ${why}`,
   crew: 'Crew',
   timeline: 'Timeline',
+  history: 'History',
+  back: 'Back to now',
+  clearHistory: "Clear this project's history",
+  stopped: { aborted: 'interrupted', refusal: 'the model refused the task', error: 'API error or context limit', lost: 'the session closed first' } as Record<Why, string>,
+  stoppedAt: (step: string) => `Last step: ${step}`,
+  room: (percent: number) => `${percent}% of context`,
   phases: { look: 'looking', edit: 'editing', run: 'running', other: 'other' },
   context: (size: string, share: string) => `${size} tokens in context${share}`,
   actions: (n: number) => many(n, 'action', 'actions'),
@@ -111,6 +119,8 @@ const pt: Words = {
   plan: (done, total) => `Plano do Claude: ${done} de ${total}`,
   steps: (done, total) => `etapa ${done} de ${total}`,
   usual: time => `costuma levar ${time}`,
+  openStudio: 'Abrir estúdio',
+  hide: 'Ocultar',
   showAll: 'Ver todos',
   playDemo: 'Ver demonstração',
   follow: 'Seguir a ação',
@@ -119,6 +129,12 @@ const pt: Words = {
   noTalk: why => `Não deu para abrir a conversa: ${why}`,
   crew: 'Equipe',
   timeline: 'Linha do tempo',
+  history: 'Histórico',
+  back: 'Voltar ao agora',
+  clearHistory: 'Limpar o histórico deste projeto',
+  stopped: { aborted: 'interrompido', refusal: 'o modelo recusou a tarefa', error: 'erro na API ou limite de contexto', lost: 'a sessão fechou antes' },
+  stoppedAt: step => `Última etapa: ${step}`,
+  room: percent => `${percent}% do contexto`,
   phases: { look: 'olhando', edit: 'editando', run: 'rodando', other: 'outros' },
   context: (size, share) => `${size} tokens no contexto${share}`,
   actions: n => many(n, 'ação', 'ações'),
@@ -170,6 +186,8 @@ const es: Words = {
   plan: (done, total) => `Plan de Claude: ${done} de ${total}`,
   steps: (done, total) => `paso ${done} de ${total}`,
   usual: time => `suele tardar ${time}`,
+  openStudio: 'Abrir estudio',
+  hide: 'Ocultar',
   showAll: 'Ver todos',
   playDemo: 'Ver demostración',
   follow: 'Seguir la acción',
@@ -178,6 +196,12 @@ const es: Words = {
   noTalk: why => `No se pudo abrir la conversación: ${why}`,
   crew: 'Equipo',
   timeline: 'Línea de tiempo',
+  history: 'Historial',
+  back: 'Volver a ahora',
+  clearHistory: 'Borrar el historial de este proyecto',
+  stopped: { aborted: 'interrumpido', refusal: 'el modelo rechazó la tarea', error: 'error de la API o límite de contexto', lost: 'la sesión se cerró antes' },
+  stoppedAt: step => `Último paso: ${step}`,
+  room: percent => `${percent}% del contexto`,
   phases: { look: 'mirando', edit: 'editando', run: 'ejecutando', other: 'otros' },
   context: (size, share) => `${size} tokens en contexto${share}`,
   actions: n => many(n, 'acción', 'acciones'),
@@ -210,3 +234,5 @@ const decimal = (n: number, digits: number, w: Words): string => n.toFixed(digit
 export const kilo = (n: number, w: Words): string => (n < 1000 ? String(n) : `${decimal(n / 1000, n < 10_000 ? 1 : 0, w)}${w.thousand}`)
 export const times = (n: number, w: Words): string => decimal(n, 1, w)
 export const money = (usd: number, w: Words): string => `${w.dollar}${decimal(usd, 2, w)}`
+/** The day and time of a past job. */
+export const when = (at: number, lang: Lang): string => new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(at)

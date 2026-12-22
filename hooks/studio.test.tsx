@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import type { Agent, Task } from '../types'
 import { costumeOf } from './cast'
 import type { Costume } from './cast'
-import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, flowOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
+import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
 import { MAX_ISLANDS, hits, layout, scene } from './scene'
 import type { Actor } from './scene'
@@ -23,12 +23,21 @@ const pane = (surface: Surface, bodyColumns = 60) =>
     props: { title: '', isFocused: false, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} },
   }) as const
 
+const band = (surface: Surface = 'desktop', hasSurvey = false) =>
+  ({
+    plugin: 'agent-studio',
+    surface,
+    component: 'AbovePrompt',
+    requestId: 'above',
+    props: { hasSurvey, isCollapsed: false, isWorking: true, maxRows: 10, bodyColumns: 90, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  }) as const
+
 const T0 = Date.parse('2026-12-21T20:00:00Z')
 type Call = { name: string; input: unknown }
 
 /** The engine beneath the mod: agents get ids a1, a2…, and a model answers what `$.say` was given. */
 const engine = (on: On, { settings = {}, store = {} }: { settings?: Record<string, unknown>; store?: Record<string, unknown> } = {}) => {
-  const seen = { opened: [] as string[], notes: [] as string[], prompts: [] as string[], cancelled: 0, copied: '' }
+  const seen = { isPlaced: true, root: '/work/shop', opened: [] as string[], notes: [] as string[], prompts: [] as string[], cancelled: 0, copied: '' }
   const kept: Record<string, unknown> = { ...store }
   let spawned = 0
   let answer: { toolUses: Call[]; output: number } = { toolUses: [], output: 0 }
@@ -40,8 +49,9 @@ const engine = (on: On, { settings = {}, store = {} }: { settings?: Record<strin
   on('env.get', () => ({ value: 'en_US.UTF-8' }) as never)
   on('store.get', (_, e) => ({ value: kept[(e as { key: string }).key] }) as never)
   on('store.set', (_, e) => ((kept[(e as { key: string }).key] = (e as { value: unknown }).value), { value: undefined }) as never)
-  on('ui.panes', () => ({ value: [{ id: 'studio', title: '', isShown: true, isFocused: false, isPlaced: true }] }))
+  on('ui.panes', () => ({ value: [{ id: 'studio', title: '', isShown: true, isFocused: false, isPlaced: seen.isPlaced }] }))
   on('command.register', () => ({ value: { command: 'studio' } }))
+  on('session.root', () => ({ value: seen.root }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.state', (_, e) => ({ status: e.status }))
   on('tool.check', (_, e) => ({ decision: e.tool === 'Bash' ? 'ask' : 'allow' }))
@@ -91,7 +101,7 @@ test('an agent is followed from its start to its answer', async ($, on) => {
   await finish($, 'a1')
   await finish($, 'a2', 'aborted')
   expect(await label('a1')).toBe('Map payments: Explorer · done')
-  expect(await label('a2')).toBe('Review the diff: Detective · stopped early')
+  expect(await label('a2')).toBe('Review the diff: Detective · interrupted')
 
   // A press on its row, or on its island, brings it close with its answer and its numbers.
   await ui.press({ key: 'agent-a1' })
@@ -106,7 +116,7 @@ test('an agent is followed from its start to its answer', async ($, on) => {
   // The job is over: its numbers, ready to paste.
   await ui.press({ key: 'copy' })
   expect(seen.copied).toContain('2 agents did 12s of work in 6s\n2.0x faster than one at a time · 500 tokens written · $0.42')
-  expect(seen.copied).toContain('✗ Review the diff · 6s · stopped early')
+  expect(seen.copied).toContain('✗ Review the diff · 6s · interrupted')
 
   // A job started long after the last one ended gets a clean stage.
   await clock.advance(200_000)
@@ -378,7 +388,7 @@ test('an agent the session left running is not shown as working for ever', async
   await spawn($, 'Map payments')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount(pane('desktop'))
-  expect((await ui.find({ key: 'agent-a1' }))?.props.label).toContain('stopped early')
+  expect((await ui.find({ key: 'agent-a1' }))?.props.label).toContain('the session closed first')
   // Its next step proves it alive.
   await step($, 'a1', [{ name: 'Grep', input: { pattern: 'x' } }])
   expect((await ui.find({ key: 'agent-a1' }))?.props.label).toContain('searching x')
@@ -561,4 +571,169 @@ test('the demo never draws a broken frame, in any language', () => {
       expect(actors.every(a => a.progress === undefined || (a.progress >= 0 && a.progress <= 1))).toBe(true)
     }
   }
+})
+
+test('with the studio out of sight, a line above the prompt tells how it goes', async ($, on) => {
+  const { seen, step, clock } = engine(on)
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box', children: [] }) as never)
+  const ui = await $.ui.mount(band())
+  const says = async (text: RegExp) => (await ui.find({ type: 'Text', text })) !== undefined
+  // Nobody at work: nothing to say.
+  seen.isPlaced = false
+  expect(await ui.find({ key: 'band-open' })).toBeUndefined()
+
+  await spawn($, 'Map payments')
+  await spawn($, 'Fix the deploy', 'general-purpose')
+  expect(await says(/^2 working/)).toBe(true)
+  await finish($, 'a1')
+  expect(await says(/^1 working · 1 done/)).toBe(true)
+
+  // Whoever needs the person comes first.
+  await step($, 'a2', [{ name: 'Bash', input: { command: 'npm run deploy' } }])
+  await $.tool.check({ tool: 'Bash', input: {}, tool_use_id: 'b', agentId: 'a2' } as never)
+  await $.session.state({ status: 'waiting' } as never)
+  expect(await says(/Fix the deploy is waiting for your permission/)).toBe(true)
+  await $.session.state({ status: 'busy' } as never)
+  expect(await says(/waiting for your permission/)).toBe(false)
+
+  await ui.press({ key: 'band-open' })
+  expect(seen.opened).toEqual(['studio', 'studio'])
+
+  // Hidden, it stays so until there is news: the end of the job.
+  await clock.advance(1000)
+  await ui.press({ key: 'band-hide' })
+  expect(await ui.find({ key: 'band-open' })).toBeUndefined()
+  await clock.advance(5000)
+  await finish($, 'a2', 'error')
+  expect(await says(/2 agents did 6s of work/)).toBe(true)
+  // And it does not stay for ever.
+  await clock.advance(90_000)
+  expect(await ui.find({ key: 'band-open' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the line gives way to the studio, to a survey and to the option', async ($, on) => {
+  const { seen } = engine(on)
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box', children: [] }) as never)
+  await spawn($, 'Map payments')
+  const isDrawn = async (site: ReturnType<typeof band>) => {
+    const ui = await $.ui.mount(site)
+    const open = await ui.find({ key: 'band-open' })
+    await ui.unmount()
+    return open !== undefined
+  }
+  expect(await isDrawn(band())).toBe(false)
+  seen.isPlaced = false
+  for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) expect(await isDrawn(band(surface))).toBe(true)
+  expect(await isDrawn(band('desktop', true))).toBe(false)
+})
+
+test('the line can be turned off', { options: { band: 'off' } }, async ($, on) => {
+  const { seen } = engine(on)
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box', children: [] }) as never)
+  seen.isPlaced = false
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(band())
+  expect(await ui.find({ key: 'band-open' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a finished job can be looked at again, in its own project only', async ($, on) => {
+  const old = { project: '/work/other', startedAt: 5, agents: [{ id: 'z', title: 'Secret plan', type: 'Explore', status: 'done', startedAt: 5, endedAt: 9, written: 0, files: [], log: [] }] }
+  // What another version, or a hand, left there is passed over.
+  const { seen, kept, step, clock } = engine(on, { store: { jobs: [old, null, { project: 3 }, { project: '/work/shop', startedAt: 1, agents: [{ id: 'q' }] }] } })
+  await $.session.start({ cwd: '/work/shop' } as never)
+  const ui = await $.ui.mount(pane('desktop'))
+  expect(await ui.find({ key: 'tab-history' })).toBeUndefined()
+
+  await spawn($, 'Map payments')
+  await step($, 'a1', [{ name: 'Bash', input: { command: 'deploy --token abc' } }, edit('C:/work/shop/pay.ts')])
+  await $.tool.call({ tool: 'Edit', file_path: 'C:/work/shop/pay.ts', tool_use_id: 'e', agentId: 'a1' } as never)
+  await clock.advance(6000)
+  await finish($, 'a1')
+  // The job was not over after all: it stays one job.
+  await spawn($, 'Fix refunds')
+  await clock.advance(2000)
+  await finish($, 'a2', 'error')
+  const saved = kept.jobs as { project: string; agents: unknown[] }[]
+  expect(saved.map(j => [j.project, j.agents.length])).toEqual([['/work/shop', 2], ['/work/other', 1]])
+  // No command, prompt, answer or folder goes to the disk.
+  expect(JSON.stringify(saved)).not.toMatch(/abc|Do it|Found three|C:/)
+
+  await clock.advance(400_000)
+  await spawn($, 'Another job')
+  await ui.press({ key: 'tab-history' })
+  expect(JSON.stringify(await ui.drawn())).not.toContain('Secret plan')
+  await ui.press({ key: `job-${T0}` })
+  expect(await ui.find({ key: 'agent-a1' })).toBeDefined()
+  expect((await ui.find({ key: 'agent-a2' }))?.props.label).toBe('Fix refunds: Explorer · API error or context limit')
+  expect(await ui.find({ type: 'Text', text: /2 agents did 8s of work in 8s/ })).toBeDefined()
+  await ui.press({ key: 'agent-a1' })
+  expect(await ui.find({ key: 'talk' })).toBeUndefined()
+  await ui.press({ key: 'all' })
+  await ui.press({ key: 'back' })
+  expect(await ui.find({ key: 'agent-a1' })).toBeUndefined()
+  expect(await ui.find({ key: 'agent-a3' })).toBeDefined()
+
+  // A new agent brings the present back.
+  await ui.press({ key: 'tab-history' })
+  await ui.press({ key: `job-${T0}` })
+  await spawn($, 'One more')
+  expect(await ui.find({ key: 'agent-a4' })).toBeDefined()
+
+  await ui.press({ key: 'tab-history' })
+  await ui.press({ key: 'clear-history' })
+  expect(await ui.find({ key: 'tab-history' })).toBeUndefined()
+  expect((kept.jobs as { project: string }[]).map(j => j.project)).toEqual(['/work/other'])
+  expect(seen.root).toBe('/work/shop')
+  await ui.unmount()
+})
+
+test('the history keeps the last jobs of each project', () => {
+  const job = (project: string, n: number) => jobOf(project, [{ ...newcomer(`${project}${n}`, n), status: 'done', endedAt: n + 1 }])
+  let all = [job('b', 0)]
+  for (let n = 1; n <= 30; n++) all = filed(all, job('a', n))
+  expect(all.filter(j => j.project === 'a').length).toBe(12)
+  expect(all[0]?.startedAt).toBe(30)
+  expect(all.filter(j => j.project === 'b').length).toBe(1)
+  expect(jobsOf(JSON.parse(JSON.stringify(all))).length).toBe(13)
+  expect(jobsOf('nonsense')).toEqual([])
+})
+
+test('a history that cannot be written does not cost the agent its end', async ($, on) => {
+  engine(on)
+  on('store.set', { key: 'jobs' } as never, () => { throw new Error('full') })
+  await spawn($, 'Map payments')
+  await finish($, 'a1')
+  const ui = await $.ui.mount(pane('desktop'))
+  expect((await ui.find({ key: 'agent-a1' }))?.props.label).toContain('done')
+  await ui.unmount()
+})
+
+test('one that stopped says why and where, and a full context stands out', async ($, on) => {
+  const { step, clock } = engine(on)
+  await spawn($, 'Map payments')
+  await spawn($, 'Review the diff', 'reviewer')
+  await step($, 'a1', [{ name: 'Read', input: { file_path: 'pay.ts' } }])
+  const ui = await $.ui.mount(pane('desktop'))
+  expect((await ui.find({ type: 'Text', text: /^5% of context$/ }))?.props.dimColor).toBe(true)
+  await step($, 'a1', [{ name: 'Read', input: { file_path: 'pay.ts' } }], 160_000)
+  expect((await ui.find({ type: 'Text', text: /^85% of context$/ }))?.props.dimColor).toBeUndefined()
+  await finish($, 'a1', 'error')
+  await ui.press({ key: 'agent-a1' })
+  expect(await ui.find({ type: 'Text', text: /^API error or context limit · Last step: reading pay\.ts$/ })).toBeDefined()
+  await finish($, 'a2')
+  await ui.unmount()
+
+  // Alone for a moment, an agent shows its details unasked; the camera stays where it was.
+  await clock.advance(400_000)
+  await spawn($, 'Alone')
+  const next = await $.ui.mount(pane('desktop'))
+  expect(await next.find({ key: 'detail' })).toBeUndefined()
+  await clock.advance(4000)
+  expect(await next.find({ key: 'detail' })).toBeDefined()
+  expect(await next.find({ key: 'isle-a3' })).toBeDefined()
+  await spawn($, 'Company')
+  expect(await next.find({ key: 'detail' })).toBeUndefined()
+  await next.unmount()
 })
