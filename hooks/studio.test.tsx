@@ -591,8 +591,11 @@ test('without 3D an island still waiting is a dashed outline, however many wait 
   for (const waiting of [1, 3]) {
     const actors = Array.from({ length: waiting }, (_, i): Actor => ({ id: `${i}`, costume: 'cook', title: 'Later', status: 'planned', bornAt: 0 }))
     const { overview } = layout(waiting, 900, 620)
+    const drawn = (motion: Motion) => scene({ world: 'studio', w: 900, h: 620, at: T0, actors, maestro: { ratio: 0 }, isLive: true, motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 } })
+    // In 3D the outline is another rule, and that picture has no room for one it does not use.
+    expect(drawn('tour')).not.toContain('.ghost{')
     for (const motion of ['near', 'far', 'still'] as const) {
-      const svg = scene({ world: 'studio', w: 900, h: 620, at: T0, actors, maestro: { ratio: 0 }, isLive: true, motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 } })
+      const svg = drawn(motion)
       const ghosts = svg.match(/<g class="ghost">.*?<\/g>/g) ?? []
       expect(ghosts.length).toBe(waiting)
       // The outline comes down from the group: a color of its own, or a shape kept elsewhere, would not take it.

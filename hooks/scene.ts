@@ -6,7 +6,7 @@
 // pose once a second takes next to nothing.
 
 import type { Act, World } from '../types'
-import { ACCENT, CAST_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost } from './cast'
+import { ACCENT, CAST_CSS, FLAT_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost } from './cast'
 import type { Art, Costume, Status } from './cast'
 import { SKY, SPACE } from './space'
 import { ENGINE_CSS, YAW, assets, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, xml } from './voxel'
@@ -538,7 +538,7 @@ export const scene = (shot: Shot): string => {
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${isMoving ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s;--tour:-${seconds(Math.max(0, shot.at - shot.openedAt))}s;--since:-${seconds(light ? Math.max(0, shot.at - light.at) : 0)}s">` +
-    `<style>${isFlat ? '' : ENGINE_CSS}${sheet}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
+    `<style>${isFlat ? FLAT_CSS : ENGINE_CSS}${sheet}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
     `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to, isFlat)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from, isFlat)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
     `<defs>${defs}${glow}<radialGradient id="sky" cy=".42" r=".8"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--deep)"/></radialGradient>` +
     `<radialGradient id="shade"><stop stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
