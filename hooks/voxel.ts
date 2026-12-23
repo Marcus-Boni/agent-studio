@@ -223,6 +223,8 @@ export const flatten = (markup: string): string =>
     .replace(/<s:use/g, '<use')
     // Neighbours of one color are one shape.
     .replace(/" fill="([^"]*)"\/><path d="(?=M[^"]*" fill="\1"\/>)/g, '')
+    // A ghost has no color of its own: its outline comes down from the group.
+    .replace(/<g class="ghost">.*?<\/g>/g, ghost => ghost.replace(/ fill="[^"]*"/g, ''))
 
 const RUN = /(?:<path d="[^"]*" fill="#\w{6}"\/>)+/g
 /** Shapes a flattened world holds more than once, such as everybody's legs, are written once and pointed at. */

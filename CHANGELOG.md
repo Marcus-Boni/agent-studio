@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1 (2026-12-23)
+
+- Fixed: without 3D, agents still to come were solid gray blocks when two or more were waiting, or while everyone moved. They are dashed outlines again
+
 ## 1.4.0 (2026-12-22)
 
 - A second world: **Space**. The maestro becomes the captain of a mothership, and each costume gets a suit and a place of its own: the Moon, Mars, an observatory, a launch pad, a greenhouse, a solar array and an alien's lab, among stars and around a ringed planet

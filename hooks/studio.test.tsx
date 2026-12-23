@@ -587,6 +587,21 @@ test('without 3D every face lands where the camera at rest sees it', () => {
   faces.flat(2).forEach((v, i) => expect(Math.abs((drawn.flat(2)[i] ?? NaN) - v)).toBeLessThan(0.05))
 })
 
+test('without 3D an island still waiting is a dashed outline, however many wait and however much moves', () => {
+  for (const waiting of [1, 3]) {
+    const actors = Array.from({ length: waiting }, (_, i): Actor => ({ id: `${i}`, costume: 'cook', title: 'Later', status: 'planned', bornAt: 0 }))
+    const { overview } = layout(waiting, 900, 620)
+    for (const motion of ['near', 'far', 'still'] as const) {
+      const svg = scene({ world: 'studio', w: 900, h: 620, at: T0, actors, maestro: { ratio: 0 }, isLive: true, motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 } })
+      const ghosts = svg.match(/<g class="ghost">.*?<\/g>/g) ?? []
+      expect(ghosts.length).toBe(waiting)
+      // The outline comes down from the group: a color of its own, or a shape kept elsewhere, would not take it.
+      expect(ghosts.filter(ghost => !ghost.includes('<path') || /<use|fill="#/.test(ghost))).toEqual([])
+      expect(/\.ghost\{[^}]*stroke-dasharray/.test(svg)).toBe(true)
+    }
+  }
+})
+
 test('more agents than islands are still counted', async ($, on) => {
   engine(on)
   for (let i = 0; i < 15; i++) await spawn($, `Task ${i}`)

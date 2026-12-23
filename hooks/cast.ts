@@ -333,12 +333,11 @@ export const CAST_CSS = `.la{animation:step calc(var(--pace,.5s)*var(--on)) step
 .fence{animation:fence calc(1s*var(--on)) ease-in-out infinite var(--now)}.fence{transform:rotate(18deg)}@keyframes fence{0%,100%{transform:rotate(8deg)}50%{transform:rotate(44deg)}}
 .type{transform-box:fill-box;transform-origin:0 50%}.type{animation:type calc(6s*var(--on)) steps(12) infinite var(--now)}@keyframes type{0%{transform:scaleX(0)}10%,92%{transform:scaleX(1)}100%{transform:scaleX(0)}}
 ${[1, 2, 3, 4, 5, 6].map(i => `.y${i}{animation-delay:calc(var(--now) + ${i * 0.5}s)!important}`).join('')}
-.ghost b{background:rgba(150,145,135,.07);outline:.4px dashed rgba(150,145,135,.8);outline-offset:-.2px}`
+.ghost b{background:rgba(150,145,135,.07);outline:.4px dashed rgba(150,145,135,.8);outline-offset:-.2px}.ghost{fill:rgba(150,145,135,.07);stroke:rgba(150,145,135,.8);stroke-width:.7;stroke-dasharray:1.9 1.5}`
 
 /** The cast standing still: the same rules without their loops. */
 export const STILL_CSS =
-  CAST_CSS.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '').replace(/animation[\w-]*:[^;}]*;?/g, '').replace(/[^{}]+\{\s*\}/g, '').trim() +
-  '.ghost path{fill:rgba(150,145,135,.07);stroke:rgba(150,145,135,.8);stroke-width:.7;stroke-dasharray:1.9 1.5}'
+  CAST_CSS.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '').replace(/animation[\w-]*:[^;}]*;?/g, '').replace(/[^{}]+\{\s*\}/g, '').trim()
 
 export const POSE_MS = 1000
 const POSED: [string, (t: number) => string][] = [
