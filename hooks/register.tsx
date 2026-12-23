@@ -301,23 +301,24 @@ const slices = (parts: readonly number[]): string[] => {
 // ---------------------------------------------------------------------------
 // Pictures.
 
-type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
+type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; alt: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
 /**
  * The last picture of each size. The app keeps an unchanged one playing, so a new
  * one is drawn at once when someone comes, goes, needs the person or is looked at,
- * and every few seconds at most for what they are doing.
+ * and every few seconds at most for what they are doing. Its words wait with it:
+ * under other words the app takes it for another picture, and starts it over.
  */
 const stages = new Map<number, Stage>()
 const DOING_MS = 4000
 // A stage in sight is drawn every 5 seconds; one that went undrawn this long was not.
 const AWAY_MS = 8000
 
-type Look = { w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; sign?: Sign & { id: string } }
+type Look = { w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; alt: string; sign?: Sign & { id: string } }
 /**
  * The picture, and where its camera is. Motion is dear, so it is for whoever looks: the camera goes
  * round once when the studio opens, and everyone moves for as long after an island is picked or pointed at.
  */
-const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, sign }: Look): { source: string; yaw: number } => {
+const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, alt, sign }: Look): { source: string; alt: string; yaw: number } => {
   const last = stages.get(w)
   const openedAt = last && at - last.seenAt < AWAY_MS ? last.openedAt : at
   const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
@@ -330,10 +331,10 @@ const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, s
 
   const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
   const who = JSON.stringify([tall, isLive, isCalm, motion, openedAt, target, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
-  const what = JSON.stringify([maestro, actors.map(a => [a.chip, a.progress])])
+  const what = JSON.stringify([maestro, alt, actors.map(a => [a.chip, a.progress])])
   if (last?.who === who && (last.what === what || at - last.at < DOING_MS)) {
     last.seenAt = at
-    return { source: last.source, yaw }
+    return { source: last.source, alt: last.alt, yaw }
   }
 
   const { spots, overview } = layout(actors.length, w, tall)
@@ -344,8 +345,8 @@ const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, s
   const camera = isSame ? { from: last.from, to, movedAt: last.movedAt } : { from: last?.to ?? to, to, movedAt: at }
   const source = scene({ w, h: tall, at, actors, maestro, isLive, motion, openedAt, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
   if (stages.size > 3) stages.clear()
-  stages.set(w, { who, what, at, ...camera, spots: placed, source, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
-  return { source, yaw }
+  stages.set(w, { who, what, at, ...camera, spots: placed, source, alt, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
+  return { source, alt, yaw }
 }
 
 const portraits = new Map<string, string>()
@@ -568,15 +569,9 @@ export const register: Register = (on, options) => {
     }
     const sign = e.surface === 'desktop' && target === undefined && over !== undefined && nameOf.has(over) ? signOf(over) : undefined
     const isLive = boss.isBusy || actors.some(a => a.status === 'running')
-    const shown = hasStage ? stage({ w: wide, tall, actors, maestro, isLive, target, chosen: focus, isCalm, at, ...(sign && { sign }) }) : undefined
-    const picture = shown && (
-      <Svg
-        source={shown.source}
-        alt={`${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`}
-        width={wide}
-        height={tall}
-      />
-    )
+    const alt = `${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`
+    const shown = hasStage ? stage({ w: wide, tall, actors, maestro, isLive, target, chosen: focus, isCalm, at, alt, ...(sign && { sign }) }) : undefined
+    const picture = shown && <Svg source={shown.source} alt={shown.alt} width={wide} height={tall} />
     if (e.props.placement === 'widget' && picture) return picture
 
     // Over each island lies a sensor that says when the pointer is on it and when it is pressed. Until

@@ -552,6 +552,23 @@ test('left open, the pane is drawn every 5 seconds, and at once for news', async
   await ui.unmount()
 })
 
+test('the app takes a picture with other words for another one, and starts it over: both change together', async ($, on) => {
+  const { clock, step } = engine(on)
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(pane('desktop'))
+  const words = new Map<string, Set<unknown>>()
+  for (let s = 0; s < 30; s++) {
+    await step($, 'a1', [{ name: 'Grep', input: { pattern: `x${s}` } }])
+    const { source, alt } = (await ui.findAll({ type: 'Svg' })).find(svg => String(svg.props.source).includes('id="sky"'))?.props ?? {}
+    words.set(String(source), (words.get(String(source)) ?? new Set()).add(alt))
+    await clock.advance(1000)
+  }
+  expect([...words.values()].map(alts => alts.size)).toEqual([...words].map(() => 1))
+  // Neither falls behind what the agent does by more than a few seconds.
+  expect(words.size).toBeGreaterThan(5)
+  await ui.unmount()
+})
+
 test('without 3D every face lands where the camera at rest sees it', () => {
   const flat = flatten(group(10, 4, -6, solid([[1, 2, 3, 4, 5, 6, '#D97757']])))
   const [, gx = 0, gy = 0] = (/translate\(([-\d.]+) ([-\d.]+)\)/.exec(flat) ?? []).map(Number)

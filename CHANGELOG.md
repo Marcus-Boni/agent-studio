@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1 (2026-12-22)
+
+- Fixed: while an agent worked, the stage started its animation over at each of its steps. The camera jumped back as the studio opened, a new island landed more than once, and the computer worked for it
+
 ## 1.3.0 (2026-12-22)
 
 - Far lighter. With seven agents at work the open studio took more than a whole processor core; now it takes about a twentieth of one, and nothing once everyone is done (measured without a graphics card)
