@@ -9,8 +9,8 @@ import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf,
 import { DEMO_MS, demo } from './demo'
 import { closeUp, hits, kinOf, layout, LIGHT_MS, MAX_ISLANDS, MIDDLE, posesAt, scene, treeOf } from './scene'
 import type { Hit } from './scene'
-import { YAW, project, yawAt } from './voxel'
-import type { Actor } from './scene'
+import { ORBIT_MS, YAW, flatten, group, project, solid, yawAt } from './voxel'
+import type { Actor, Motion } from './scene'
 import { WORDS, langOf, span } from './words'
 import type { Lang } from './words'
 
@@ -319,9 +319,9 @@ test('one that reports no steps shows how much it did, and a bar that claims not
   const ui = await $.ui.mount(pane('desktop'))
   expect(await ui.find({ type: 'Text', text: /^2 actions · 0s$/ })).toBeDefined()
   const bar = async () => JSON.stringify((await ui.find({ key: 'progress' }))?.children ?? [])
-  expect(await bar()).toContain('"Svg"')
+  expect(await bar()).not.toContain('"width":"50%"')
   await $.tool.call({ tool: 'mcp__agent-studio__progress', done: 1, total: 2, tool_use_id: 'p', agentId: 'a1' } as never)
-  expect(await bar()).not.toContain('"Svg"')
+  expect(await bar()).toContain('"width":"50%"')
   await ui.unmount()
 })
 
@@ -483,18 +483,91 @@ test('the command opens the pane, and with "demo" fills it to an empty stage aga
   await ui.unmount()
 })
 
-test('what only ticks does not draw the stage again', async ($, on) => {
+// Whatever has no end, or is 3D, has the app paint the whole picture sixty times a second.
+const isCheap = (svg: string): boolean => !/foreignObject|infinite|perspective|preserve-3d|<mask|<animate/.test(svg)
+
+test('the stage moves for whoever looks, and costs next to nothing the rest of the time', async ($, on) => {
   const { clock } = engine(on)
   await spawn($, 'Map payments')
   await spawn($, 'Map refunds')
   const ui = await $.ui.mount(pane('desktop'))
-  const pictures = new Set<unknown>()
-  for (let s = 0; s < 20; s++) {
-    pictures.add((await stageOf(ui)))
-    await clock.advance(1000)
+  const pictures = async (seconds: number) => {
+    const seen = new Set<string>()
+    for (let s = 0; s < seconds; s++) {
+      seen.add(await stageOf(ui))
+      await clock.advance(1000)
+    }
+    return [...seen]
   }
-  expect(pictures.size).toBe(1)
+  // The camera goes round once as the studio opens.
+  const [tour = '', ...others] = await pictures(ORBIT_MS / 1000)
+  expect(others).toEqual([])
+  expect(tour).toContain('foreignObject')
+  // From then on one picture in poses, however long it is left open.
+  const rest = await pictures(40)
+  expect(rest.map(isCheap)).toEqual([true])
+  expect(rest[0]).toContain('<set ')
+  // An island pointed at moves, for a while: a pointer left lying there watches nothing.
+  await point(ui, 'enter', 'a1')
+  expect(await stageOf(ui)).toContain('class="live"')
+  expect(await stageOf(ui)).not.toContain('foreignObject')
+  await clock.advance(ORBIT_MS + 1000)
+  expect(isCheap(await stageOf(ui))).toBe(true)
+  expect(await stageOf(ui)).toContain('class="sign"')
+  await point(ui, 'leave', 'a1')
+  await clock.advance(6000)
+  // And so does one that is picked.
+  await ui.press({ key: 'agent-a2' })
+  expect(await stageOf(ui)).toContain('class="live"')
+  await clock.advance(ORBIT_MS + 1000)
+  expect(isCheap(await stageOf(ui))).toBe(true)
+  // Nobody at work: nothing moves at all.
+  await finish($, 'a1')
+  await finish($, 'a2')
+  await clock.advance(6000)
+  expect(isCheap(await stageOf(ui))).toBe(true)
+  expect(await stageOf(ui)).not.toContain('<set ')
+  // The small ones stand still whatever happens.
+  const small = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source)).filter(svg => !svg.includes('id="sky"'))
+  expect(small.length).toBeGreaterThan(0)
+  for (const svg of small) expect(/animation|<set|foreignObject/.test(svg)).toBe(false)
   await ui.unmount()
+})
+
+test('left open, the pane is drawn every 5 seconds, and at once for news', async ($, on) => {
+  const { clock, step } = engine(on)
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(pane('desktop'))
+  const time = async () => String((await ui.find({ key: 'agent-a1' }))?.props.label) + JSON.stringify((await ui.findAll({ type: 'Text' })).map(text => text.children))
+  await clock.advance(20_000)
+  const seen = new Set<string>()
+  for (let s = 0; s < 20; s++) {
+    await clock.advance(1000)
+    seen.add(await time())
+  }
+  expect(seen.size).toBeGreaterThan(2)
+  expect(seen.size).toBeLessThan(6)
+  await step($, 'a1', [{ name: 'Grep', input: { pattern: 'x' } }])
+  expect(await time()).toContain('searching x')
+  await ui.unmount()
+})
+
+test('without 3D every face lands where the camera at rest sees it', () => {
+  const flat = flatten(group(10, 4, -6, solid([[1, 2, 3, 4, 5, 6, '#D97757']])))
+  const [, gx = 0, gy = 0] = (/translate\(([-\d.]+) ([-\d.]+)\)/.exec(flat) ?? []).map(Number)
+  const drawn = [...flat.matchAll(/M([-\d.]+) ([-\d.]+)l([-\d. ]+)z/g)].map(([, x, y, steps = '']) => {
+    const d = steps.split(' ').map(Number)
+    let [px, py] = [Number(x) + gx, Number(y) + gy]
+    return [[px, py], ...[0, 2, 4].map(i => [(px += d[i] ?? 0), (py += d[i + 1] ?? 0)])]
+  })
+  const at = (x: number, y: number, z: number) => project(10 + x, 4 + y, -6 + z, YAW.rest)
+  const faces = [
+    [at(1, 7, 9), at(5, 7, 9), at(5, 2, 9), at(1, 2, 9)],
+    [at(5, 7, 9), at(5, 7, 3), at(5, 2, 3), at(5, 2, 9)],
+    [at(1, 7, 3), at(5, 7, 3), at(5, 7, 9), at(1, 7, 9)],
+  ]
+  expect(drawn.length).toBe(3)
+  faces.flat(2).forEach((v, i) => expect(Math.abs((drawn.flat(2)[i] ?? NaN) - v)).toBeLessThan(0.05))
 })
 
 test('more agents than islands are still counted', async ($, on) => {
@@ -542,14 +615,18 @@ test('the fullest stage fits the image limit', () => {
   }))
   const { overview, spots } = layout(12, 900, 620)
   const was = new Map(actors.map((a, i) => [a.id, spots[(i + 5) % 12] ?? { x: 0, z: 0 }]))
-  const shot = { w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
+  const shot = { w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
   const light = { id: '0', at: T0, from: posesAt(actors, { id: '1', at: 0, from: new Map() }, T0) }
   const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
-  for (const svg of [scene(shot), scene({ ...shot, light, sign })]) {
+  for (const svg of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [scene({ ...shot, motion }), scene({ ...shot, motion, light, sign })])) {
     expect(svg.length).toBeLessThan(131_072)
     // The picture is XML: one stray bracket in its style and the whole stage is gone.
     expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
     expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
+    // Tags close in the order they open, in 3D and flattened.
+    const open: string[] = []
+    for (const [, end, tag = '', alone] of svg.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) if (end) expect(open.pop()).toBe(tag); else if (!alone) open.push(tag)
+    expect(open).toEqual([])
   }
   // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
   const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
@@ -830,7 +907,7 @@ test('what lights up under the pointer is centred on the island, wherever the ca
 })
 
 test('the presses follow the camera while it swings, and rest with it', async ($, on) => {
-  expect([0, 9, 18, 27, 36].map(s => Math.round(yawAt(s * 1000)))).toEqual([YAW.min, YAW.rest, YAW.max, YAW.rest, YAW.min])
+  expect([0, 0.25, 0.5, 0.75, 1, 9].map(part => Math.round(yawAt(part * ORBIT_MS)))).toEqual([YAW.rest, YAW.max, YAW.rest, YAW.min, YAW.rest, YAW.rest])
   const { clock } = engine(on)
   for (let n = 1; n <= MAX_ISLANDS; n++) await spawn($, `Task ${n}`)
   const ui = await $.ui.mount(pane('desktop'))

@@ -311,3 +311,48 @@ export const CAST_CSS = `.la{animation:step calc(var(--pace,.5s)*var(--on)) step
 .type{transform-box:fill-box;transform-origin:0 50%}.type{animation:type calc(6s*var(--on)) steps(12) infinite var(--now)}@keyframes type{0%{transform:scaleX(0)}10%,92%{transform:scaleX(1)}100%{transform:scaleX(0)}}
 ${[1, 2, 3, 4, 5, 6].map(i => `.y${i}{animation-delay:calc(var(--now) + ${i * 0.5}s)!important}`).join('')}
 .ghost b{background:rgba(150,145,135,.07);outline:.4px dashed rgba(150,145,135,.8);outline-offset:-.2px}`
+
+/** The cast standing still: the same rules without their loops. */
+export const STILL_CSS =
+  CAST_CSS.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '').replace(/animation[\w-]*:[^;}]*;?/g, '').replace(/[^{}]+\{\s*\}/g, '').trim() +
+  '.ghost path{fill:rgba(150,145,135,.07);stroke:rgba(150,145,135,.8);stroke-width:.7;stroke-dasharray:1.9 1.5}'
+
+export const POSE_MS = 1000
+const POSED: [string, (t: number) => string][] = [
+  ['.la', t => `transform:translateY(calc(var(--on)*${t % 2 ? -1.1 : 0}px))`],
+  ['.lb', t => `transform:translateY(calc(var(--on)*${t % 2 ? 0 : -1.1}px))`],
+  ['.bd', t => `transform:translateY(calc(var(--on)*${t % 2 ? -0.7 : 0}px)) rotate(calc(var(--bad)*-7deg))`],
+  ['.ar', t => `transform:translateY(calc(var(--up,0)*-7px - var(--on)*${t % 2 ? 1.4 : 0}px))`],
+  ['.al', t => `transform:translateY(calc(var(--on)*${t % 2 ? 0 : -1.4}px))`],
+  ['.c-astronaut,.float,.c-explorer,.drift', t => `transform:translateY(calc(var(--on)*${t % 2 ? -1.2 : 0}px))`],
+  ['.baton', t => `transform:rotate(calc(-14deg + var(--on)*${t % 2 ? 34 : 0}deg))`],
+  ['.torque', t => `transform:rotate(calc(-8deg + var(--on)*${t % 2 ? 34 : 0}deg))`],
+  ['.fence', t => `transform:rotate(calc(14deg + var(--on)*${t % 2 ? 22 : 0}deg))`],
+  ['.sweep', t => `transform:translate(calc(var(--on)*${t * -1.5}px),calc(var(--on)*${t % 2 ? 2 : 0}px))`],
+  ['.cog', t => `transform:rotate(calc(var(--on)*${t * 11.25}deg))`],
+  ['.back', t => `transform:rotate(calc(var(--on)*${t * -11.25}deg))`],
+  ['.wave', t => `transform:skewY(calc(var(--on)*${t % 2 ? 7 : 0}deg))`],
+  ['.toss', t => `transform:translateY(calc(var(--on)*${t % 2 ? -8 : 0}px))`],
+  ['.flame', t => `transform:scaleY(calc(1 + var(--on)*${t % 2 ? 0.2 : 0}))`],
+  ['.jet', t => `transform:scaleY(calc(1 - var(--on)*${t % 2 ? 0.25 : 0}))`],
+  ['.road', t => `stroke-dashoffset:calc(var(--on)*${t * 3})`],
+  ['.sea', t => `transform:translateX(calc(var(--on)*${t % 2 ? 1.4 : 0}px))`],
+  ['.rush', t => `opacity:calc(var(--on)*.7);transform:translateY(${t * -2.5}px)`],
+  ['.steam', t => `opacity:calc(var(--on)*.4);transform:translateY(${t * -2}px)`],
+  ['.spark', t => `opacity:calc(var(--on)*${t % 2});transform:translate(calc(var(--dx)*.6),calc(var(--dy)*.6))`],
+  ['.blink', t => `opacity:calc(1 - var(--on)*${t % 2 ? 0.75 : 0})`],
+  ['.b1', t => `opacity:calc(1 - var(--on)*${t % 2 ? 0 : 0.75})`],
+  ['.jewel', t => `transform:scaleX(${t % 2 ? -1 : 1})`],
+  ['.chip', t => `transform:translateY(${t % 2 ? -1.5 : 0}px)`],
+  ['.think', t => `opacity:${t % 2 ? 0.4 : 1}`],
+  ['.flow', t => `stroke-dashoffset:${t * -3.5}`],
+  ['.comet', t => `stroke-dashoffset:${7 - t * 25}`],
+]
+/**
+ * The cast from afar: four poses, changed all at once, in place of loops. A loop has the app paint
+ * the whole picture sixty times a second; this, once. Each pose names what it moves: one variable
+ * that everybody inherits would have the browser look at every shape again.
+ */
+export const POSES_CSS =
+  [0, 1, 2, 3].map(t => POSED.map(([who, how]) => `${who.split(',').map(one => `.p${t} ${one}`).join(',')}{${how(t)}}`).join('')).join('') +
+  '.c-astronaut .la.la,.c-astronaut .lb.lb{transform:none}'

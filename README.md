@@ -59,7 +59,7 @@ Then:
 - **It never approves, blocks or changes your agents' tool calls.** The only call it answers is its own `progress`.
 - **Nothing leaves your machine.** It makes no network calls. Claude Code keeps, on your computer, the crew of each session, how long each agent type usually takes, and the history: the project's folder, titles, times, costs and file names, without prompts, commands or answers. Each project shows only its own, and "Clear this project's history" erases it.
 - **Where it draws.** It is made for the Claude desktop app. In VS Code the stage is drawn too, without the light, and you pick agents from the list; phones get the panel without the stage, and the terminal a short text version. These three have had less testing.
-- **Motion.** It respects Claude Code's reduced motion setting.
+- **Motion.** Everyone moves while you look: as the studio opens, and for 12 seconds after you pick an island or point at one. Left alone, the stage changes pose once a second, which costs next to nothing. It respects Claude Code's reduced motion setting.
 - The stage holds 12 agents at once; the crew list says how many more there are.
 
 ## Em português

@@ -3,6 +3,10 @@
 // one transform however many faces there are. (Projecting each face from a CSS
 // variable looked the same and took five times as long.)
 //
+// The app paints the whole picture again for each frame, though, and that is dear:
+// while the camera rests, `flatten` draws the same markup as plain shapes, which
+// look the same and cost a fraction.
+//
 // Axes: x to the lower right, y up, z to the lower left. Nothing is sorted while
 // it runs: the yaw stays inside one quadrant, where the three visible sides and
 // the back-to-front order never change.
@@ -22,9 +26,15 @@ export const project = (x: number, y: number, z: number, yaw: number): [number, 
   return [x * c - z * s, (x * s + z * c) * 0.5 - y * 0.866]
 }
 
-const ORBIT = 18
-/** Where the camera has swung at a moment. A cosine stands in for CSS's ease-in-out, half a degree away at most. */
-export const yawAt = (ms: number): number => YAW.rest - ((YAW.max - YAW.min) / 2) * Math.cos((ms / 1000 / ORBIT) * Math.PI)
+/** One look around: to a side, to the other, and back to rest. */
+export const ORBIT_MS = 12_000
+const EASE = 'cubic-bezier(.3642,0,.6358,1)'
+/** Where the camera is, this long after it set off. The cosine is what EASE draws. */
+export const yawAt = (ms: number): number => {
+  const part = Math.min(1, Math.max(0, ms / ORBIT_MS))
+  const ease = (from: number, to: number, t: number): number => from + ((to - from) * (1 - Math.cos(t * Math.PI))) / 2
+  return part < 0.25 ? ease(YAW.rest, YAW.max, part * 4) : part < 0.75 ? ease(YAW.max, YAW.min, part * 2 - 0.5) : ease(YAW.min, YAW.rest, part * 4 - 3)
+}
 
 // Faces and drawings repeat across islands, so each is written once per picture:
 // a face as a CSS rule, a drawing as a <defs> entry, and instances name them.
@@ -32,6 +42,7 @@ const pool = (prefix: string) => {
   const names = new Map<string, string>()
   const values = new Map<string, string>()
   return {
+    value: (name: string): string => values.get(name) ?? '',
     name: (value: string): string => {
       const known = names.get(value)
       if (known) return known
@@ -153,6 +164,57 @@ const facing = (yaw: number): string => `transform:rotateY(${yaw}deg) rotateX(${
 export const ENGINE_CSS =
   'div,i,b,i>svg{position:absolute;left:0;top:0;display:block;font-style:normal;transform-origin:0 0}div,i{transform-style:preserve-3d}i>svg{width:1px;height:1px;overflow:visible}' +
   `.tilt{${camera(YAW.rest)}}.facing{${facing(YAW.rest)}}` +
-  `.live .tilt{animation:orbit ${ORBIT}s ease-in-out infinite alternate var(--now)}.live .facing{animation:face ${ORBIT}s ease-in-out infinite alternate var(--now)}` +
-  `@keyframes orbit{from{${camera(YAW.min)}}to{${camera(YAW.max)}}}@keyframes face{from{${facing(YAW.min)}}to{${facing(YAW.max)}}}` +
+  `.live .tilt{animation:orbit ${ORBIT_MS}ms ${EASE} var(--tour)}.live .facing{animation:face ${ORBIT_MS}ms ${EASE} var(--tour)}` +
+  `@keyframes orbit{25%{${camera(YAW.max)}}75%{${camera(YAW.min)}}}@keyframes face{25%{${facing(YAW.max)}}75%{${facing(YAW.min)}}}` +
   GEM_CSS
+
+// ---------------------------------------------------------------------------
+// The same world without 3D. There is no perspective, so with the camera at rest
+// every face is a parallelogram that can be worked out here, once.
+
+const HALF = Math.SQRT1_2
+// Where one step right and one step down on a plane go on screen.
+const AXES: Record<Side, [number, number, number, number]> = {
+  t: [HALF, HALF / 2, -HALF, HALF / 2],
+  l: [HALF, HALF / 2, 0, 0.866],
+  r: [HALF, -HALF / 2, 0, 0.866],
+}
+const placed = (css: string): { at: [number, number]; side: Side } => {
+  const [, x, y, z, turn] = /translate3d\(([-\d.]+)px,([-\d.]+)px,([-\d.]+)px\)(?: rotate([XY]))?/.exec(css) ?? []
+  return { at: project(Number(x), -Number(y), Number(z), YAW.rest), side: turn === 'X' ? 't' : turn === 'Y' ? 'r' : 'l' }
+}
+const moved = (css: string): string => `<g transform="translate(${placed(css).at.map(num).join(' ')})">`
+const laid = (css: string): string => {
+  const { at, side } = placed(css)
+  return `<g transform="matrix(${[...AXES[side].map(v => Math.round(v * 1e4) / 1e4), ...at.map(num)].join(' ')})">`
+}
+const flatFace = (css: string): string => {
+  const [, w = 0, h = 0, round, fill] = /^width:([\d.]+)px;height:([\d.]+)px;(border-radius:50%;)?background:([^;]+)/.exec(css) ?? []
+  const { at: [x, y], side } = placed(css)
+  const [a, b, c, d] = AXES[side]
+  const across = [num(Number(w) * a), num(Number(w) * b)]
+  if (round) return `<ellipse cx="${num(x)}" cy="${num(y + Number(w) * HALF / 2)}" rx="${Number(w) / 2}" ry="${Number(w) / 4}" fill="${fill}"/>`
+  return `<path d="M${num(x)} ${num(y)}l${across.join(' ')} ${num(Number(h) * c)} ${num(Number(h) * d)} ${across.map(v => num(-Number(v))).join(' ')}z" fill="${fill}"/>`
+}
+// Two sides of a gem that faces the viewer; mirrored, it has made half a turn.
+const jewel = (color: string): string =>
+  `<g class="jewel">${[['-2.4 0L0-3', 0.4], ['2.4 0L0-3', -0.06], ['-2.4 0L0 3', -0.22], ['2.4 0L0 3', -0.34]].map(([d, k]) => `<path d="M${d}V1.1z" fill="${shade(color, Number(k))}"/>`).join('')}</g>`
+
+/** The world `markup` describes, as the camera at rest sees it, in plain SVG. Groups keep their classes, so what moves flat still can. */
+export const flatten = (markup: string): string =>
+  markup
+    .replace(/<i class="gem" style="--g:([^"]+)">(?:<b [^>]*>)+<\/i>/g, (_, color: string) => jewel(color))
+    .replace(/<b class="mote"[^>]*>/g, '')
+    .replace(/<b class="(f\w+)"\/>/g, (_, name: string) => flatFace(rules.value(name)))
+    .replace(/<i style="(transform:[^"]+)">/g, (_, css: string) => moved(css))
+    // "float" and "facing" start like a pooled name too.
+    .replace(/<i class="(f\w+)">/g, (tag, name: string) => (rules.value(name) ? moved(rules.value(name)) : tag))
+    .replace(/<s:svg class="(f\w+)">/g, (_, name: string) => laid(rules.value(name)))
+    .replace(/<svg xmlns="[^"]+" style="(transform:[^"]+)">/g, (_, css: string) => laid(css))
+    .replace(/<(?:i class="facing"|s:svg|svg xmlns="[^"]+")>/g, '<g>')
+    .replace(/<i\b/g, '<g')
+    .replace(/<\/(?:i|s:svg|svg)>/g, '</g>')
+    .replace(/<s:use/g, '<use')
+    // Neighbours of one color are one shape.
+    .replace(/" fill="([^"]*)"\/><path d="(?=M[^"]*" fill="\1"\/>)/g, '')
+

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 (2026-12-22)
+
+- Far lighter. With seven agents at work the open studio took more than a whole processor core; now it takes about a twentieth of one, and nothing once everyone is done (measured without a graphics card)
+- Full motion is for when you look: the camera goes round once as the studio opens, and everyone moves for 12 seconds after you pick an island or point at one. The rest of the time the same picture is drawn without 3D, and changes pose once a second
+- The clocks move every 5 seconds while the stage rests. What the agents do still shows at once
+- The faces in the list and the bar of an agent that reports no steps stand still
+
 ## 1.2.0 (2026-12-22)
 
 - Who called whom: the crew list is a tree, and an agent's details name its caller and the agents it called, each a click away

@@ -1,10 +1,14 @@
 // The stage: islands laid out in the dark, the camera that frames them, and the
 // labels that float over them. `scene` is pure: same shot in, same SVG out.
+//
+// What the picture costs is up to its Motion. The app paints all of it for every
+// frame, so a stage in full motion takes a processor core and one that changes
+// pose once a second takes next to nothing.
 
 import type { Act } from '../types'
-import { ACCENT, CAST_CSS, STATE, crab, diorama, ghost } from './cast'
+import { ACCENT, CAST_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, crab, diorama, ghost } from './cast'
 import type { Costume, Status } from './cast'
-import { ENGINE_CSS, YAW, assets, gem, group, liveBoard, livePlane, num, project, shade, xml } from './voxel'
+import { ENGINE_CSS, YAW, assets, flatten, gem, group, liveBoard, livePlane, num, project, shade, xml } from './voxel'
 
 /** The main conversation's place on stage, among agents' ids. */
 export const HUB = 'hub'
@@ -27,6 +31,12 @@ export type Actor = {
 /** `lift` raises the picture, in world units on screen, to centre what stands above the floor. */
 export type Camera = { x: number; z: number; lift: number; zoom: number }
 
+/**
+ * `tour`: the camera looks around in 3D and everyone moves. `near`: everyone moves, the camera
+ * rests. `far`: they change pose once a second. `still`: nothing moves but what comes and goes.
+ */
+export type Motion = 'tour' | 'near' | 'far' | 'still'
+
 export type Shot = {
   w: number
   h: number
@@ -34,8 +44,12 @@ export type Shot = {
   at: number
   actors: Actor[]
   maestro: { chip?: Actor['chip']; ratio: number }
+  /** Somebody is at work. */
   isLive: boolean
-  /** Less motion was asked for: the same picture, still. */
+  motion: Motion
+  /** When the camera set off on its tour. */
+  openedAt: number
+  /** Less motion was asked for: nothing may move, not even what comes and goes. */
   isCalm: boolean
   camera: { from: Camera; to: Camera; movedAt: number }
   /** Where islands stood before the camera moved, when the stage was laid out again. */
@@ -298,7 +312,12 @@ const confetti = (since: number): string =>
 
 const zoomTo = (c: Camera): string => `transform:scale(${String(Math.round(c.zoom * 1e4) / 1e4)}) translateY(${num(c.lift)}px)`
 const evenTo = (c: Camera): string => `transform:scale(${String(Math.round(1e4 / c.zoom) / 1e4)})`
-const panTo = (c: Camera): string => `transform:translate3d(${num(-c.x)}px,0,${num(-c.z)}px)`
+/** A step along the ground: in the world, or on screen when the picture is flat. */
+const along = (x: number, z: number, isFlat: boolean): [string, string, string] => {
+  const [sx, sy] = project(x, 0, z, YAW.rest)
+  return isFlat ? [num(sx), num(sy), '0'] : [num(x), '0', num(z)]
+}
+const panTo = (c: Camera, isFlat: boolean): string => `transform:translate3d(${along(-c.x, -c.z, isFlat).map(v => `${v}px`).join(',')})`
 
 const seconds = (ms: number): string => num(ms / 1000)
 
@@ -306,14 +325,14 @@ const STAGE_CSS = `
 svg{--ink:#2B2723;--sky:#F2EDE3;--deep:#DDD5C6;--dot:#B9AF9C;--glass:#FFFDF8;color-scheme:light dark;font-family:${FONT}}
 @media (prefers-color-scheme:dark){svg{--ink:#F3EEE4;--sky:#232120;--deep:#121110;--dot:#4A4540;--glass:#1B1918}}
 .in{animation:drop 1s cubic-bezier(.2,1.3,.4,1) both}@keyframes drop{from{transform:translateY(-90px) scale3d(.01,.01,.01)}}
-@keyframes glide{from{transform:translate3d(var(--dx),0,var(--dz))}}
+@keyframes glide{from{transform:translate3d(var(--dx),var(--dy),var(--dz))}}
 .live .sway{animation:hang 6s ease-in-out infinite}@keyframes hang{50%{transform:translateY(-1.8px)}}
 .glass{fill:var(--glass);fill-opacity:.94}rect.glass{stroke-width:1.2;stroke-opacity:.75}
 text{fill:var(--ink)}.name{font-size:4.3px;font-weight:600;fill:#F6F1E7}.later{fill:var(--ink);opacity:.6}
 .icon{fill:none;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}.think{stroke-width:2}
 .hot .glass{fill:#F7B32B;fill-opacity:1}.hot text{fill:#2B2723;font-weight:600}.hot .icon{stroke:#2B2723;stroke-width:1.7}
 .live .chip{animation:chip 3s ease-in-out infinite var(--now)}@keyframes chip{50%{transform:translateY(-3px)}}.live .hot{animation-duration:1s}
-.live .think{animation:blink 1.5s ease-in-out infinite var(--now)}
+.live .think{animation:blink 1.5s ease-in-out infinite var(--now)}.live .jewel{animation:jewel 1.5s ease-in-out infinite var(--now)}@keyframes jewel{50%{transform:scaleX(-1)}}
 .live .flow{animation:flow 1s linear infinite var(--now)}@keyframes flow{to{stroke-dashoffset:-14}}
 .live .pool{animation:pool 3s ease-in-out infinite var(--now)}@keyframes pool{50%{opacity:.55}}
 .ripple{transform:scale(0);opacity:0}.live .ripple{animation:ripple 6s linear infinite}@keyframes ripple{0%{transform:scale(28);opacity:0}15%{opacity:.5}100%{transform:scale(230);opacity:0}}
@@ -359,11 +378,23 @@ const signpost = (sign: Sign, w: number, h: number): string => {
   return `<g transform="translate(0 ${h - 66})"><g class="sign"><rect class="glass" x="${num((w - wide) / 2 - 16)}" y="0" width="${num(wide + 32)}" height="52" rx="16" stroke="${sign.line[sign.line.length - 1]?.color ?? ACCENT.maestro}"/>${line}<text x="${num((w - wide) / 2)}" y="42" font-size="11" opacity=".7">${xml(sign.note)}</text></g></g>`
 }
 
+/** A sheet without its loops, and what comes and goes still in it. */
+const settled = (css: string): string => css.replace(/\.live [^{}]+\{[^{}]*\}/g, '')
+
+/** Turns the poses. A <set> sleeps until its time comes; anything animated by CSS has the browser look at it on every frame. */
+const posed = (world: string, at: number): string => {
+  const first = Math.floor(at / POSE_MS) % 4
+  const turns = [0, 1, 2, 3].map(i => `<set id="t${i}" attributeName="class" to="p${(first + i) % 4}" begin="${i ? `t${i - 1}.end` : '0s;t3.end'}" dur="${POSE_MS}ms"/>`)
+  return `<g class="p${first}">${turns.join('')}${world}</g>`
+}
+
 // A browser does not tell a picture that less motion was asked for, so the caller does.
 const CALM = '*{animation:none!important}'
 
 export const scene = (shot: Shot): string => {
-  const { w, h, camera } = shot
+  const { w, h, camera, motion } = shot
+  const isFlat = motion !== 'tour'
+  const isMoving = motion === 'tour' || motion === 'near'
   const actors = shot.actors.slice(0, MAX_ISLANDS)
   const { spots } = layout(actors.length, w, h)
   const home = spots[0] ?? { x: 0, z: 0 }
@@ -374,11 +405,13 @@ export const scene = (shot: Shot): string => {
   // perspective, so nothing moves, and a layer can fade or glow along its own outline.
   const light = shot.light && (shot.light.id !== undefined || shot.at - shot.light.at < LIGHT_MS) ? shot.light : undefined
   const aim = aims(actors, light?.id)
-  const shotFrom = (inner: string): string => `<i class="zoom"><i class="tilt"><i class="pan">${inner}</i></i></i>`
+  const shotFrom = (inner: string): string =>
+    isFlat ? `<g transform="translate(${w / 2} ${h / 2})"><g class="zoom"><g class="pan">${flatten(inner)}</g></g></g>` : `<i class="zoom"><i class="tilt"><i class="pan">${inner}</i></i></i>`
+  const layer = (attributes: string, inner: string): string => (isFlat ? `<g ${attributes}>${inner}</g>` : `<i ${attributes}>${inner}</i>`)
   const lamp = (id: string, inner: string, outline = ''): string => {
     const [from, to] = [light?.from.get(id) ?? REST, aim.get(id) ?? REST]
     if (!from.dim && !to.dim && !from.up && !to.up) return shotFrom(inner)
-    return `<i class="lamp${outline && ' rim'}" style="--k0:${num(from.up)};--k1:${num(to.up)};--o0:${num(1 - from.dim * DARK)};--o1:${num(1 - to.dim * DARK)}${outline && `;--a:${outline}`}">${shotFrom(inner)}</i>`
+    return layer(`class="lamp${outline && ' rim'}" style="--k0:${num(from.up)};--k1:${num(to.up)};--o0:${num(1 - from.dim * DARK)};--o1:${num(1 - to.dim * DARK)}${outline && `;--a:${outline}`}"`, shotFrom(inner))
   }
 
   // The light itself: a beam from above, the ground it lands on, and the cables it runs along, from caller to called.
@@ -394,10 +427,10 @@ export const scene = (shot: Shot): string => {
     const color = ACCENT[costume]
     const tall = num(h / camera.to.zoom)
     const land = `<g transform="translate(${num(spot.x)} ${num(spot.z)})"><circle r="60" fill="url(#p-${costume})"/><circle r="40" fill="none" stroke="${color}" stroke-width="1" stroke-opacity=".7"/><circle class="halo" r="40" fill="none" stroke="${color}" stroke-width="1"/></g>`
-    return `<i class="lamp" style="--o0:${num(from)};--o1:${num(to)}">${shotFrom(
+    return layer(`class="lamp" style="--o0:${num(from)};--o1:${num(to)}"`, shotFrom(
       livePlane('t', 0, -26, 0, `<g fill="none" stroke-linejoin="round" stroke-linecap="round">${run}</g>${land}`) +
       liveBoard(spot.x, -12, spot.z, `<linearGradient id="b-${costume}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".5"/><stop offset="1" stop-color="${color}" stop-opacity=".05"/></linearGradient><path d="M-7-${tall}H7L36 0A36 18 0 0 1-36 0z" fill="url(#b-${costume})"/>`),
-    )}</i>`
+    ))
   }
 
   const cables: string[] = []
@@ -430,7 +463,8 @@ export const scene = (shot: Shot): string => {
       : liveBoard(0, 30, 0, `<g transform="scale(.62)">${BADGE[a.status]}</g>`)
     const party = a.status === 'done' && a.endedAt !== undefined && shot.at - a.endedAt < 4000 ? liveBoard(0, 22, 0, confetti((shot.at - a.endedAt) / 1000)) : ''
     const old = shot.was?.get(a.id) ?? spot
-    const glide = old.x === spot.x && old.z === spot.z ? '' : `--dx:${num(old.x - spot.x)}px;--dz:${num(old.z - spot.z)}px;${move('glide')}`
+    const [dx, dy, dz] = along(old.x - spot.x, old.z - spot.z, isFlat)
+    const glide = old.x === spot.x && old.z === spot.z ? '' : `--dx:${dx}px;--dy:${dy}px;--dz:${dz}px;${move('glide')}`
     islands.push({
       id: a.id,
       depth: spot.x + spot.z,
@@ -462,7 +496,8 @@ export const scene = (shot: Shot): string => {
     .map(s => `<g transform="translate(${num(home.x)} ${num(home.z)})"><circle class="ripple" r="1" fill="none" stroke="${ACCENT.maestro}" stroke-width="1.2" vector-effect="non-scaling-stroke" style="animation-delay:calc(var(--now) - ${s}s)"/></g>`)
     .join('')
   const glow = [...used].map(c => `<radialGradient id="p-${c}"><stop stop-color="${ACCENT[c]}" stop-opacity=".42"/><stop offset=".5" stop-color="${ACCENT[c]}" stop-opacity=".12"/><stop offset="1" stop-color="${ACCENT[c]}" stop-opacity="0"/></radialGradient>`).join('')
-  const ground = `<g transform="translate(${num(camera.to.x)} ${num(camera.to.z)})" mask="url(#far)"><rect x="-420" y="-420" width="840" height="840" fill="url(#dots)"/></g>${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
+  // The dots thin out ring by ring, none over another: a mask, or rings that overlap, take longer to paint than all the islands.
+  const ground = `<g transform="translate(${num(camera.to.x)} ${num(camera.to.z)})" fill="none" stroke="url(#dots)">${[[80, 160, 0.8], [197.5, 75, 0.6], [272.5, 75, 0.4], [347.5, 75, 0.2]].map(([r, wide, o]) => `<circle r="${r}" stroke-width="${wide}" stroke-opacity="${o}"/>`).join('')}</g>${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
   const floats = [...labels, ...urgent]
   const drawn = (list: { id: string; svg: string }[], ids: string[]): string => list.filter(one => ids.includes(one.id)).map(one => one.svg).join('')
   // Islands that fade alike share a layer, the darkest at the back and the one under the light in front.
@@ -472,9 +507,11 @@ export const scene = (shot: Shot): string => {
     alike.set(key, [...(alike.get(key) ?? []), id])
   }
   const layers = [...alike.values()].map(ids => ({ ids, first: ids[0] ?? HUB, to: aim.get(ids[0] ?? HUB) ?? REST })).sort((a, b) => b.to.dim - a.to.dim || a.to.up - b.to.up)
+  const dusk = (style: string): string =>
+    isFlat ? `<rect class="lamp" width="${w}" height="${h}" fill="var(--sky)" style="${style}"/>` : `<b class="lamp" style="width:${w}px;height:${h}px;background:var(--sky);${style}"/>`
   const world = light
     ? shotFrom(livePlane('t', 0, -26, 0, ground)) +
-      `<b class="lamp" style="width:${w}px;height:${h}px;background:var(--sky);--o0:${num((light.from.get('')?.dim ?? 0) * DUSK)};--o1:${num((aim.get('')?.dim ?? 0) * DUSK)}"/>` +
+      dusk(`--o0:${num((light.from.get('')?.dim ?? 0) * DUSK)};--o1:${num((aim.get('')?.dim ?? 0) * DUSK)}`) +
       [...aim.keys()].map(beam).join('') +
       layers.map(({ ids, first, to }) =>
         to.up || light.from.get(first)?.up
@@ -484,37 +521,28 @@ export const scene = (shot: Shot): string => {
       shotFrom(motes)
     : shotFrom(livePlane('t', 0, -26, 0, ground) + islands.map(one => one.svg).join('') + motes + floats.map(one => one.svg).join(''))
   const { css, defs } = assets(world)
+  const moves = STAGE_CSS + (light ? LIGHT_CSS : '')
+  const sheet = isMoving ? moves + CAST_CSS : settled(moves) + STILL_CSS + (motion === 'far' ? POSES_CSS : '')
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${shot.isLive ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s;--since:-${seconds(light ? Math.max(0, shot.at - light.at) : 0)}s">` +
-    `<style>${ENGINE_CSS}${STAGE_CSS}${light ? LIGHT_CSS : ''}${CAST_CSS}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
-    `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${isMoving ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s;--tour:-${seconds(Math.max(0, shot.at - shot.openedAt))}s;--since:-${seconds(light ? Math.max(0, shot.at - light.at) : 0)}s">` +
+    `<style>${isFlat ? '' : ENGINE_CSS}${sheet}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
+    `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to, isFlat)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from, isFlat)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
     `<defs>${defs}${glow}<radialGradient id="sky" cy=".42" r=".8"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--deep)"/></radialGradient>` +
     `<radialGradient id="shade"><stop stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
-    `<radialGradient id="fade"><stop offset=".25" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient><mask id="far" maskUnits="userSpaceOnUse" x="-420" y="-420" width="840" height="840"><circle r="420" fill="url(#fade)"/></mask>` +
     `<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".7" fill="var(--dot)"/></pattern><clipPath id="card"><rect width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
-    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/><foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
+    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/>${motion === 'far' ? posed(world, shot.at) : isFlat ? world : `<foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>`}${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
   )
 }
 
-/** A crab alone, for its row in the list. */
-export const portrait = (costume: Costume, status: Status, size: number, isCalm: boolean): string => {
-  const model = crab(costume)
-  const { css, defs } = assets(model)
+/** A crab alone, for its row in the list. It stands still: seven that moved cost most of a processor core. */
+export const portrait = (costume: Costume, status: Status, size: number): string => {
+  const model = flatten(crab(costume))
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 40 40" style="${STATE[status]};--now:0s"${status === 'planned' ? ' opacity=".4"' : ''}>` +
-    `<style>${ENGINE_CSS}${CAST_CSS}${css}${isCalm ? CALM : ''}</style><defs>${defs}</defs>` +
-    `<foreignObject width="40" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><i style="transform:translate(20px,27px)"><i class="tilt">${model}</i></i></div></foreignObject></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 40 40" style="${STATE[status]}"${status === 'planned' ? ' opacity=".4"' : ''}>` +
+    `<style>${STILL_CSS}</style><defs>${assets(model).defs}</defs><g transform="translate(20 27)">${model}</g></svg>`
   )
 }
 
 /** A picture of nothing, for a button over the stage: the app writes the name of one that holds nothing it can paint. */
 export const clear = (w: number, h: number): string => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`
-
-/** A bar for work whose end nobody knows: a light goes along it, and nothing fills up. */
-export const sweep = (color: string, w: number, h: number, isCalm: boolean): string =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 100 1" preserveAspectRatio="none">` +
-  `<defs><linearGradient id="s"><stop stop-color="${color}" stop-opacity="0"/><stop offset=".5" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>` +
-  `<rect width="100" height="1" fill="${color}" opacity=".33"/>` +
-  (isCalm ? '' : '<style>.s{animation:s 2.4s cubic-bezier(.45,0,.55,1) infinite}@keyframes s{from{transform:translateX(-40px)}to{transform:translateX(100px)}}</style><rect class="s" width="40" height="1" fill="url(#s)"/>') +
-  '</svg>'

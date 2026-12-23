@@ -10,9 +10,9 @@ import {
 } from './crew'
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { HUB, MAX_ISLANDS, clear, closeUp, hits, kinOf, layout, portrait, posesAt, scene, sweep, treeOf } from './scene'
-import type { Actor, Camera, Hit, Light, Sign, Spot } from './scene'
-import { YAW, yawAt } from './voxel'
+import { HUB, MAX_ISLANDS, clear, closeUp, hits, kinOf, layout, portrait, posesAt, scene, treeOf } from './scene'
+import type { Actor, Camera, Hit, Light, Motion, Sign, Spot } from './scene'
+import { ORBIT_MS, YAW, yawAt } from './voxel'
 import { REPORT, WORDS, kilo, langOf, money, span, when } from './words'
 import type { Lang, Words } from './words'
 
@@ -72,8 +72,13 @@ async function file($: EngineInterface, fn: (all: Job[], project: string) => Job
 
 let ticker: { cancel: () => void } | undefined
 let wasPlaced = false
+/** The stage moves for someone: it is drawn again every second until then. */
+let lookedUntil = 0
 let leaving: { cancel: () => void } | undefined
-/** Once a second while something moves: the clocks on screen. Every 15 for the line above the prompt, which shows none. */
+/**
+ * What agents do is drawn as it happens; this is for the clocks. Once a second while the stage is
+ * looked at, every 5 while it is only in sight, every 15 for the line above the prompt, which has none.
+ */
 function tick($: EngineInterface): void {
   ticker ??= $.clock.every(1000, () => {
     void (async () => {
@@ -86,7 +91,8 @@ function tick($: EngineInterface): void {
       const isLast = !isBusy && (demoAt === undefined || isDemoOver)
       const isPlaced = (await $.ui.panes()).some(pane => pane.isPlaced)
       // Once more after the studio closed, for the line to take over.
-      if (isLast || at - (await read($, now)) >= 15_000 || isPlaced || wasPlaced) await update($, now, () => at)
+      const pause = demoAt !== undefined || at < lookedUntil ? 0 : isPlaced ? 5000 : 15_000
+      if (isLast || at - (await read($, now)) >= pause || (wasPlaced && !isPlaced)) await update($, now, () => at)
       wasPlaced = isPlaced
       if (isLast) {
         ticker?.cancel()
@@ -295,7 +301,7 @@ const slices = (parts: readonly number[]): string[] => {
 // ---------------------------------------------------------------------------
 // Pictures.
 
-type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; light?: Light }
+type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
 /**
  * The last picture of each size. The app keeps an unchanged one playing, so a new
  * one is drawn at once when someone comes, goes, needs the person or is looked at,
@@ -303,31 +309,49 @@ type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; 
  */
 const stages = new Map<number, Stage>()
 const DOING_MS = 4000
+// A stage in sight is drawn every 5 seconds; one that went undrawn this long was not.
+const AWAY_MS = 8000
 
-const stage = (w: number, tall: number, actors: Actor[], maestro: { chip?: Actor['chip']; ratio: number }, isLive: boolean, focus: string | undefined, isCalm: boolean, at: number, sign?: Sign & { id: string }): string => {
-  const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
-  const who = JSON.stringify([tall, isLive, isCalm, focus, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
-  const what = JSON.stringify([maestro, actors.map(a => [a.chip, a.progress])])
+type Look = { w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; sign?: Sign & { id: string } }
+/**
+ * The picture, and where its camera is. Motion is dear, so it is for whoever looks: the camera goes
+ * round once when the studio opens, and everyone moves for as long after an island is picked or pointed at.
+ */
+const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, sign }: Look): { source: string; yaw: number } => {
   const last = stages.get(w)
-  if (last?.who === who && (last.what === what || at - last.at < DOING_MS)) return last.source
+  const openedAt = last && at - last.seenAt < AWAY_MS ? last.openedAt : at
+  const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
+  const pickedAt = last?.chosen === chosen ? last?.pickedAt ?? at : at
+  const isNear = at - Math.max(pickedAt, sign && light ? light.at : 0) < ORBIT_MS
+  const motion: Motion = !isLive || isCalm ? 'still' : at - openedAt < ORBIT_MS ? 'tour' : isNear ? 'near' : 'far'
+  if (motion === 'tour' || motion === 'near') lookedUntil = at + 2000
+  // Drawn again every second, so half a second ahead is the middle of what this covers.
+  const yaw = motion === 'tour' ? yawAt(at - openedAt + 500) : YAW.rest
+
+  const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
+  const who = JSON.stringify([tall, isLive, isCalm, motion, openedAt, target, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
+  const what = JSON.stringify([maestro, actors.map(a => [a.chip, a.progress])])
+  if (last?.who === who && (last.what === what || at - last.at < DOING_MS)) {
+    last.seenAt = at
+    return { source: last.source, yaw }
+  }
 
   const { spots, overview } = layout(actors.length, w, tall)
   const placed = new Map([HUB, ...actors.map(a => a.id)].map((id, i) => [id, spots[i] as Spot]))
-  const target = focus === undefined ? undefined : placed.get(focus)
-  const to = target ? closeUp(target, w, tall) : overview
+  const spot = target === undefined ? undefined : placed.get(target)
+  const to = spot ? closeUp(spot, w, tall) : overview
   const isSame = last !== undefined && JSON.stringify(last.to) === JSON.stringify(to)
   const camera = isSame ? { from: last.from, to, movedAt: last.movedAt } : { from: last?.to ?? to, to, movedAt: at }
-  const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
-  const source = scene({ w, h: tall, at, actors, maestro, isLive, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
+  const source = scene({ w, h: tall, at, actors, maestro, isLive, motion, openedAt, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
   if (stages.size > 3) stages.clear()
-  stages.set(w, { who, what, at, ...camera, spots: placed, source, ...(light && { light }) })
-  return source
+  stages.set(w, { who, what, at, ...camera, spots: placed, source, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
+  return { source, yaw }
 }
 
 const portraits = new Map<string, string>()
-const face = (costume: Costume, status: Status, isCalm: boolean): string => {
-  const key = `${costume} ${status} ${isCalm}`
-  const source = portraits.get(key) ?? portrait(costume, status, 44, isCalm)
+const face = (costume: Costume, status: Status): string => {
+  const key = `${costume} ${status}`
+  const source = portraits.get(key) ?? portrait(costume, status, 44)
   portraits.set(key, source)
   return source
 }
@@ -418,8 +442,7 @@ export const register: Register = (on, options) => {
     const faces = async () => {
       if (e.surface !== 'desktop' && e.surface !== 'vscode') return undefined
       const { Svg } = $.ui.resolve(e)
-      const isCalm = (await $.settings.read({ key: 'prefersReducedMotion' })) === true
-      return <Box flexShrink={0} gap="xs">{shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status, isCalm)} alt={a.title || w.agent} width={24} height={24} />)}</Box>
+      return <Box flexShrink={0} gap="xs">{shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status)} alt={a.title || w.agent} width={24} height={24} />)}</Box>
     }
     return (
       <Box alignItems="center" gap="sm">
@@ -545,15 +568,16 @@ export const register: Register = (on, options) => {
     }
     const sign = e.surface === 'desktop' && target === undefined && over !== undefined && nameOf.has(over) ? signOf(over) : undefined
     const isLive = boss.isBusy || actors.some(a => a.status === 'running')
-    const picture = () => (
+    const shown = hasStage ? stage({ w: wide, tall, actors, maestro, isLive, target, chosen: focus, isCalm, at, ...(sign && { sign }) }) : undefined
+    const picture = shown && (
       <Svg
-        source={stage(wide, tall, actors, maestro, isLive, target, isCalm, at, sign)}
+        source={shown.source}
         alt={`${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`}
         width={wide}
         height={tall}
       />
     )
-    if (e.props.placement === 'widget' && hasStage) return picture()
+    if (e.props.placement === 'widget' && picture) return picture
 
     // Over each island lies a sensor that says when the pointer is on it and when it is pressed. Until
     // one has spoken, and where they fail, a button that holds a clear picture lies on top instead.
@@ -577,8 +601,7 @@ export const register: Register = (on, options) => {
         </Box>
       ))
     }
-    // The pane is drawn again every second while the camera swings, so half a second ahead is the middle of what it covers.
-    const cover = target === undefined && hits([HUB, ...actors.map(a => a.id)], wide, tall, isLive && !isCalm ? yawAt(at + 500) : YAW.rest)
+    const cover = target === undefined && shown && hits([HUB, ...actors.map(a => a.id)], wide, tall, shown.yaw)
     // A sensor fills its box only under one whose height is a number of lines; the minimum makes that one the whole stage.
     const pressable = e.surface === 'desktop' && cover && (
       <Box position="absolute" top={0} left={0} width="100%" height={1} minHeight="100%" {...(cover.isDown && { flexDirection: 'column' as const })}>
@@ -607,8 +630,6 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const segment = Math.max(8, Math.floor(wide / Math.max(1, actors.length)) - 4)
-
     // An empty stage shows what was there before.
     const tab = !past.length && seen.tab === 'history' ? undefined : list.length || !past.length ? seen.tab : 'history'
     const isTimeline = tab === 'timeline'
@@ -634,9 +655,7 @@ export const register: Register = (on, options) => {
           <Box key="progress" width="100%" gap="xs">
             {actors.map(a => (
               <Box width={percent(1 / actors.length)} flexGrow={1} flexShrink={1} minWidth={0}>
-                {hasStage && a.status === 'running' && a.progress === undefined
-                  ? <Svg source={sweep(ACCENT[a.costume], segment, 6, isCalm)} alt={row(a).about} width={segment} height={6} />
-                  : bar(a, 0.3)}
+                {bar(a, 0.3)}
               </Box>
             ))}
           </Box>
@@ -651,7 +670,7 @@ export const register: Register = (on, options) => {
           </Box>
         ))}
 
-        {hasStage && <Box key="stage" alignSelf="flex-start">{picture()}{pressable}</Box>}
+        {picture && <Box key="stage" alignSelf="flex-start">{picture}{pressable}</Box>}
 
         {focus === HUB && (
           <Box key="detail" flexDirection="column" gap="xs" borderStyle="round" borderColor={ACCENT.maestro} padding="md">
@@ -792,7 +811,7 @@ export const register: Register = (on, options) => {
               const { about, time: clock, room } = row(a)
               const card = (
                 <Box key={`card-${a.id}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }} {...(a.id === focus && { backgroundColor: 'userMessageBackground' })}>
-                  {hasStage && <Svg source={face(a.costume, a.status, isCalm)} alt={w.roles[a.costume]} width={44} height={44} />}
+                  {hasStage && <Svg source={face(a.costume, a.status)} alt={w.roles[a.costume]} width={44} height={44} />}
                   <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                     <Text weight="medium" wrap="truncate" dimColor={a.status === 'planned'}>{a.title}</Text>
                     <Text size="caption" dimColor wrap="truncate">{about}</Text>
