@@ -26,6 +26,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#who-is-who-in-the-cast">The cast</a> ·
+  <a href="#make-it-yours">Make it yours</a> ·
   <a href="#options">Options</a> ·
   <a href="#good-to-know">Good to know</a> ·
   <a href="#em-português">Português</a>
@@ -91,7 +92,7 @@ It follows any agent: the Agent tool, workflows, your own agent types, and [savv
 
 ## Who is who in the cast
 
-The agent's type picks the costume. When the type is generic, the task does.
+The agent's type picks the costume. When the type is generic, the task does. You can [choose it yourself](#make-it-yours) too.
 
 <table>
   <tr>
@@ -104,9 +105,21 @@ The agent's type picks the costume. When the type is generic, the task does.
     <td width="25%" valign="top"><img src="assets/cast/engineer.webp" alt=""><br><b>Engineer</b><br>Plans, designs, migrates or refactors</td>
     <td width="25%" valign="top"><img src="assets/cast/pilot.webp" alt=""><br><b>Pilot</b><br>Tests, builds or does something quick</td>
     <td width="25%" valign="top"><img src="assets/cast/dev.webp" alt=""><br><b>Dev</b><br>Everyone else</td>
-    <td width="25%" valign="top"><img src="assets/cast/astronaut.webp" alt=""><br><b>Astronaut</b><br>A suit kept in reserve for savvy-flow's top worker, <code>savvy-fable</code></td>
+    <td width="25%" valign="top"><img src="assets/cast/astronaut.webp" alt=""><br><b>Astronaut</b><br>A suit kept in reserve for savvy-flow's top worker, <code>savvy-fable</code>, and for whoever you give it to</td>
   </tr>
 </table>
+
+## Make it yours
+
+<img src="assets/space.webp" width="100%" alt="The same stage in the Space world. The maestro, in a captain's cap and a helmet, stands on a mothership. Around it float the Moon with an astronaut planting a flag, Mars with a rover and a dish, an observatory, a solar array, a greenhouse, a launch pad with a rocket and a green alien's lab, with a ringed planet behind them.">
+
+The panel's **Look** tab has three choices:
+
+- **World.** *Studio* is the one you have seen so far. *Space* takes the whole crew up: the maestro captains a mothership, the detective is an astronomer, the cook grows a greenhouse, and the dev turns out to be an alien.
+- **Wardrobe.** Give any type of agent the costume you like. If the astronaut is your favorite, every `Explore` can be one. An agent's details have the same choice, under "Change costume".
+- **Motion.** *Automatic* sends the camera round when the studio opens and when a job starts, then rests. *Always* never stops while someone is at work, and takes most of a processor core to do it.
+
+What you choose is kept for every project, on your computer. A world is a single file: [here is how to make one](CONTRIBUTING.md#making-a-world).
 
 ## Options
 
@@ -121,17 +134,17 @@ The agent's type picks the costume. When the type is generic, the task does.
 ## Good to know
 
 - **It never approves, blocks or changes your agents' tool calls.** The only call it answers is its own `progress`.
-- **Nothing leaves your machine.** It makes no network calls. Claude Code keeps, on your computer, the crew of each session, how long each agent type usually takes, and the history: the project's folder, titles, times, costs and file names, without prompts, commands or answers. Each project shows only its own, and "Clear this project's history" erases it.
+- **Nothing leaves your machine.** It makes no network calls. Claude Code keeps, on your computer, the crew of each session, how long each agent type usually takes, what you chose in the Look tab, and the history: the project's folder, titles, times, costs and file names, without prompts, commands or answers. Each project shows only its own, and "Clear this project's history" erases it.
 - **It speaks to your agents, briefly.** With "Ask agents to report progress" on, a short paragraph is added to each agent's instructions and one small tool, `progress`, is added to the session, which costs a few tokens per agent. The instructions of savvy-flow workers, forks and resumed agents are left as they are. Turn it off and nothing is added; agents that keep a to-do list still show a bar.
 - **Where it draws.** It is made for the Claude desktop app. In VS Code the stage is drawn too, without the light, and you pick agents from the list; phones get the panel without the stage, and the terminal a short text version. These three have had less testing.
-- **Motion.** Everyone moves while you look: as the studio opens, and for 12 seconds after you pick an island or point at one. Left alone, the stage changes pose once a second, which costs next to nothing. It respects Claude Code's reduced motion setting.
+- **Motion.** Everyone moves while you look: as the studio opens, as a job starts, and for 12 seconds after you pick an island or point at one. Left alone, the stage changes pose once a second, which costs next to nothing; the Look tab can keep it moving. It respects Claude Code's reduced motion setting.
 - The stage holds 12 agents at once; the crew list says how many more there are.
 
 ## Em português
 
 **[Veja o site em português](https://agent-studio-plugin.pages.dev/pt-br/)**
 
-Um painel lateral que mostra seus subagentes trabalhando em um palco 3D: progresso real, alertas (inclusive quando um agente espera a sua permissão), quem chamou quem, linha do tempo, histórico dos últimos trabalhos e um resumo no fim. Com o painel fechado, uma linha acima da caixa de texto continua avisando. Use `/studio` para abrir e `/studio demo` para ver uma demonstração. O idioma segue o do Claude Code ou o do sistema; para fixar, escolha `pt` na opção Language.
+Um painel lateral que mostra seus subagentes trabalhando em um palco 3D: progresso real, alertas (inclusive quando um agente espera a sua permissão), quem chamou quem, linha do tempo, histórico dos últimos trabalhos e um resumo no fim. Com o painel fechado, uma linha acima da caixa de texto continua avisando. Use `/studio` para abrir e `/studio demo` para ver uma demonstração. Na aba **Visual** você escolhe o mundo (estúdio ou espaço), o figurino de cada tipo de agente e quanto o palco se move. O idioma segue o do Claude Code ou o do sistema; para fixar, escolha `pt` na opção Language.
 
 ## Development
 
@@ -143,7 +156,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-`hooks/register.tsx` listens and draws, `crew.ts` holds the logic, `scene.ts`, `cast.ts` and `voxel.ts` make the 3D, `touch.tsx` feels the pointer over the islands, and `words.ts` has every text in each language. Issues and pull requests are welcome, in English, Portuguese or Spanish: see [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version is in the [changelog](CHANGELOG.md).
+`hooks/register.tsx` listens and draws, `crew.ts` holds the logic, `scene.ts`, `cast.ts`, `space.ts` and `voxel.ts` make the 3D, `touch.tsx` feels the pointer over the islands, and `words.ts` has every text in each language. Issues and pull requests are welcome, in English, Portuguese or Spanish: see [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## Credits
 

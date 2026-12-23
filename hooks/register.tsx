@@ -1,12 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Agent, Hub, Job, Step, Task, Touch, View } from '../types'
-import { ACCENT, costumeOf } from './cast'
-import type { Costume, Status } from './cast'
+import type { Agent, Costume, Hub, Job, Step, Task, Taste, Touch, View, World } from '../types'
+import { ACCENT, WARDROBE, costumeOf, kindOf } from './cast'
+import type { Status } from './cast'
 import {
   NEWS_MS, RESTING, alertsOf, barsOf, castOf, countsOf, doing, doneOf, ended, filed, flowOf, held, isAsking, isNews, jobOf, jobsOf, lastEnd,
-  modelName, newcomer, paced, planOf, progressOf, recapLines, recapOf, reported, roomOf, runsOf, starOf, stillOnStage, tell, thinking, touched, usual, working,
+  modelName, newcomer, paced, planOf, progressOf, recapLines, recapOf, reported, roomOf, runsOf, starOf, stillOnStage, tasteOf, tell, thinking, touched, usual, working,
 } from './crew'
 import type { Bar, Flow, Run } from './crew'
 import { DEMO_MS, demo } from './demo'
@@ -29,6 +29,7 @@ const view = atom({ plugin: 'agent-studio', key: 'view' } as const, { wasOpened:
 const touch = atom({ plugin: 'agent-studio', key: 'touch' } as const, {}, { shape: 'touch-1' })
 const pace = atom({ plugin: 'agent-studio', key: 'pace' } as const, {}, { shape: 'pace-1' })
 const jobs = atom({ plugin: 'agent-studio', key: 'jobs' } as const, [], { shape: 'jobs-1' })
+const taste = atom({ plugin: 'agent-studio', key: 'taste' } as const, tasteOf(undefined), { shape: 'taste-1' })
 const now = atom({ plugin: 'agent-studio', key: 'now' } as const, 0)
 
 /** savvy-flow's plan and each worker's steps; nothing when that plugin is not installed. */
@@ -68,6 +69,13 @@ async function file($: EngineInterface, fn: (all: Job[], project: string) => Job
   const next = fn(all, project)
   if (next !== all) await $.store.set('jobs', next)
   await update($, jobs, () => next.filter(job => job.project === project))
+}
+
+/** Keeps a choice; read from the disk first, where another session may have left one of its own. */
+async function choose($: EngineInterface, change: (t: Taste) => Taste): Promise<void> {
+  const next = change(tasteOf(await $.store.get('taste')))
+  await update($, taste, () => next)
+  await $.store.set('taste', next)
 }
 
 let ticker: { cancel: () => void } | undefined
@@ -134,6 +142,8 @@ const follow: Register = (on, options) => {
       const sane = Object.entries(past).filter((entry): entry is [string, number[]] => Array.isArray(entry[1]) && entry[1].every(n => typeof n === 'number'))
       await update($, pace, () => Object.fromEntries(sane))
     }
+    const chosen = tasteOf(await $.store.get('taste'))
+    await update($, taste, () => chosen)
     await file($, all => all).catch(() => undefined)
     if (alive.size) {
       await update($, now, () => at)
@@ -301,7 +311,7 @@ const slices = (parts: readonly number[]): string[] => {
 // ---------------------------------------------------------------------------
 // Pictures.
 
-type Stage = { who: string; what: string; at: number; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; alt: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
+type Stage = { who: string; what: string; at: number; world: World; isAtWork: boolean; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; alt: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
 /**
  * The last picture of each size. The app keeps an unchanged one playing, so a new
  * one is drawn at once when someone comes, goes, needs the person or is looked at,
@@ -313,14 +323,19 @@ const DOING_MS = 4000
 // A stage in sight is drawn every 5 seconds; one that went undrawn this long was not.
 const AWAY_MS = 8000
 
-type Look = { w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; alt: string; sign?: Sign & { id: string } }
+type Look = { world: World; isAlways: boolean; w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; alt: string; sign?: Sign & { id: string } }
 /**
  * The picture, and where its camera is. Motion is dear, so it is for whoever looks: the camera goes
- * round once when the studio opens, and everyone moves for as long after an island is picked or pointed at.
+ * round once when the studio opens, changes worlds or gets to work, or without a rest for whoever
+ * chose that, and everyone moves for as long after an island is picked or pointed at.
  */
-const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, alt, sign }: Look): { source: string; alt: string; yaw: number } => {
+const stage = ({ world, isAlways, w, tall, actors, maestro, isLive, target, chosen, isCalm, at, alt, sign }: Look): { source: string; alt: string; yaw: number } => {
   const last = stages.get(w)
-  const openedAt = last && at - last.seenAt < AWAY_MS ? last.openedAt : at
+  const isAtWork = actors.some(a => a.status === 'running')
+  const isShown = last && at - last.seenAt < AWAY_MS && last.world === world
+  // A round under way is never cut short.
+  const isRoundDue = last && at - last.openedAt >= ORBIT_MS && (isAlways || (isAtWork && !last.isAtWork))
+  const openedAt = isShown && !isRoundDue ? last.openedAt : at
   const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
   const pickedAt = last?.chosen === chosen ? last?.pickedAt ?? at : at
   const isNear = at - Math.max(pickedAt, sign && light ? light.at : 0) < ORBIT_MS
@@ -330,7 +345,7 @@ const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, a
   const yaw = motion === 'tour' ? yawAt(at - openedAt + 500) : YAW.rest
 
   const isAlert = (chip: Actor['chip']): boolean => chip?.icon === 'alert'
-  const who = JSON.stringify([tall, isLive, isCalm, motion, openedAt, target, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.title, a.status, isAlert(a.chip)])])
+  const who = JSON.stringify([world, tall, isLive, isCalm, motion, openedAt, target, sign, isAlert(maestro.chip), actors.map(a => [a.id, a.costume, a.title, a.status, isAlert(a.chip)])])
   const what = JSON.stringify([maestro, alt, actors.map(a => [a.chip, a.progress])])
   if (last?.who === who && (last.what === what || at - last.at < DOING_MS)) {
     last.seenAt = at
@@ -343,17 +358,28 @@ const stage = ({ w, tall, actors, maestro, isLive, target, chosen, isCalm, at, a
   const to = spot ? closeUp(spot, w, tall) : overview
   const isSame = last !== undefined && JSON.stringify(last.to) === JSON.stringify(to)
   const camera = isSame ? { from: last.from, to, movedAt: last.movedAt } : { from: last?.to ?? to, to, movedAt: at }
-  const source = scene({ w, h: tall, at, actors, maestro, isLive, motion, openedAt, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
+  const source = scene({ world, w, h: tall, at, actors, maestro, isLive, motion, openedAt, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
   if (stages.size > 3) stages.clear()
-  stages.set(w, { who, what, at, ...camera, spots: placed, source, alt, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
+  stages.set(w, { who, what, at, world, isAtWork, ...camera, spots: placed, source, alt, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
   return { source, alt, yaw }
 }
 
 const portraits = new Map<string, string>()
-const face = (costume: Costume, status: Status): string => {
-  const key = `${costume} ${status}`
-  const source = portraits.get(key) ?? portrait(costume, status, 44)
+const face = (world: World, costume: Costume, status: Status): string => {
+  const key = `${world} ${costume} ${status}`
+  const source = portraits.get(key) ?? portrait(costume, status, 44, world)
   portraits.set(key, source)
+  return source
+}
+
+const GLIMPSE = { w: 176, h: 120 }
+const glimpses = new Map<World, string>()
+/** A world in small, to choose it by. */
+const glimpse = (world: World): string => {
+  const actors = (['astronaut', 'explorer'] as const).map((costume): Actor => ({ id: costume, costume, title: '', status: 'running', bornAt: 0 }))
+  const { overview } = layout(actors.length, GLIMPSE.w, GLIMPSE.h)
+  const source = glimpses.get(world) ?? scene({ world, ...GLIMPSE, at: 0, actors, maestro: { ratio: 0.6 }, isLive: false, motion: 'still', openedAt: 0, isCalm: true, camera: { from: overview, to: overview, movedAt: 0 } })
+  glimpses.set(world, source)
   return source
 }
 
@@ -426,6 +452,7 @@ export const register: Register = (on, options) => {
     const list = await read($, agents)
     const { hushedAt = 0 } = await read($, view)
     const { waitingAt } = await read($, hub)
+    const { world, costumes } = await read($, taste)
     const at = Math.max(await read($, now), await $.clock.now())
     const w = WORDS[await speak($, options.language)]
     const alerts = alertsOf(list, waitingAt, at, ms => span(ms, w))
@@ -443,7 +470,7 @@ export const register: Register = (on, options) => {
     const faces = async () => {
       if (e.surface !== 'desktop' && e.surface !== 'vscode') return undefined
       const { Svg } = $.ui.resolve(e)
-      return <Box flexShrink={0} gap="xs">{shown.map(a => <Svg source={face(costumeOf(a.type, a.title), a.status)} alt={a.title || w.agent} width={24} height={24} />)}</Box>
+      return <Box flexShrink={0} gap="xs">{shown.map(a => <Svg source={face(world, costumeOf(a.type, a.title, costumes), a.status)} alt={a.title || w.agent} width={24} height={24} />)}</Box>
     }
     return (
       <Box alignItems="center" gap="sm">
@@ -476,9 +503,12 @@ export const register: Register = (on, options) => {
     const { agents: list, flow, runs } = job
     const boss: Hub = job.hub
     const usualOf = await read($, pace)
+    const { world, motion, costumes } = await read($, taste)
+    const roles = w.roles[world]
+    const costumeFor = (a: Agent): Costume => costumeOf(a.type, a.title, costumes)
 
     const alerts = alertsOf(list, boss.waitingAt, at, time)
-    const actors = castOf(list, flow, runs, alerts, w)
+    const actors = castOf(list, flow, runs, alerts, w, costumes)
     const agentOf = new Map(list.map(a => [a.id, a]))
     // Counted over everyone, on stage or not.
     const planned = actors.filter(a => a.status === 'planned')
@@ -496,7 +526,7 @@ export const register: Register = (on, options) => {
 
     const row = (a: Actor): { about: string; time: string; room?: number } => {
       const agent = agentOf.get(a.id)
-      const role = w.roles[a.costume]
+      const role = roles[a.costume]
       if (!agent) return { about: `${role} · ${w.states[a.status]}`, time: '' }
       const steps = a.status === 'running' ? progressOf(agent, runs) : undefined
       const acts = Object.values(agent.acts).reduce((sum, n) => sum + n, 0)
@@ -556,7 +586,7 @@ export const register: Register = (on, options) => {
       : undefined
     const maestro = { ...(chip && { chip }), ratio: total ? share / total : boss.plan.length ? doneOf(boss.plan) / boss.plan.length : 0 }
     // Who the pointer is on, and the chain of calls that led there.
-    const nameOf = new Map([[HUB, w.roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
+    const nameOf = new Map([[HUB, roles.maestro], ...actors.filter(a => a.status !== 'planned').map((a): [string, string] => [a.id, a.title])])
     const { over, isAlive, isBroken } = await read($, touch)
     const signOf = (id: string): Sign & { id: string } => {
       const { line, called } = kinOf(actors, id)
@@ -564,13 +594,13 @@ export const register: Register = (on, options) => {
       return {
         id,
         line: line.map(one => ({ name: nameOf.get(one) ?? w.agent, color: ACCENT[costume(one)] })),
-        note: [...(id === HUB ? [] : [w.roles[costume(id)]]), ...(called.length ? [w.calls(called.length)] : []), w.closer].join(' · '),
+        note: [...(id === HUB ? [] : [roles[costume(id)]]), ...(called.length ? [w.calls(called.length)] : []), w.closer].join(' · '),
       }
     }
     const sign = e.surface === 'desktop' && target === undefined && over !== undefined && nameOf.has(over) ? signOf(over) : undefined
     const isLive = boss.isBusy || actors.some(a => a.status === 'running')
     const alt = `${w.alt}: ${actors.map(a => `${a.title}, ${row(a).about}`).join('; ') || w.empty}`
-    const shown = hasStage ? stage({ w: wide, tall, actors, maestro, isLive, target, chosen: focus, isCalm, at, alt, ...(sign && { sign }) }) : undefined
+    const shown = hasStage ? stage({ world, isAlways: motion === 'always', w: wide, tall, actors, maestro, isLive, target, chosen: focus, isCalm, at, alt, ...(sign && { sign }) }) : undefined
     const picture = shown && <Svg source={shown.source} alt={shown.alt} width={wide} height={tall} />
     if (e.props.placement === 'widget' && picture) return picture
 
@@ -626,10 +656,30 @@ export const register: Register = (on, options) => {
     }
 
     // An empty stage shows what was there before.
-    const tab = !past.length && seen.tab === 'history' ? undefined : list.length || !past.length ? seen.tab : 'history'
+    const isLook = hasStage && seen.tab === 'look'
+    const tab = isLook ? 'look' : seen.tab === 'look' || (!past.length && seen.tab === 'history') ? undefined : list.length || !past.length ? seen.tab : 'history'
     const isTimeline = tab === 'timeline'
     const origin = Math.min(...list.map(a => a.startedAt))
     const horizon = Math.max(1, Math.max(...list.map(a => a.endedAt ?? at)) - origin)
+
+    const dressing = (kind: string) => look(({ dressing: was, ...v }) => ({ ...v, ...(was !== kind && { dressing: kind }) }))
+    /** What one type of agent can wear, whoever it is that wears it now. */
+    const wardrobe = (kind: string, worn: Costume) => (
+      <Box key="wardrobe" flexDirection="column" gap="xs">
+        <Text size="caption" dimColor>{w.wears(kind)}</Text>
+        <Box gap="xs" flexWrap="wrap" alignItems="center">
+          {WARDROBE.map(costume => (
+            <Button key={`wear-${costume}`} plain label={roles[costume]} onPress={() => choose($, t => ({ ...t, costumes: { ...t.costumes, [kind]: costume } }))}>
+              <Box key={`hanger-${costume}`} borderStyle="round" borderColor={costume === worn ? ACCENT[costume] : 'promptBorder'} hover={{ backgroundColor: 'userMessageBackground' }}>
+                <Svg source={face(world, costume, 'running')} alt={roles[costume]} width={44} height={44} />
+              </Box>
+            </Button>
+          ))}
+          {Object.hasOwn(costumes, kind) && <Button key="wear-auto" label={w.motions.auto} plain dimColor onPress={() => choose($, t => ({ ...t, costumes: Object.fromEntries(Object.entries(t.costumes).filter(([one]) => one !== kind)) }))} />}
+        </Box>
+      </Box>
+    )
+    const kinds = isLook ? [...new Set([...list.map(a => kindOf(a.type)), ...Object.keys(costumes), ...Object.keys(usualOf).map(kindOf)])].filter(Boolean).slice(0, 8) : []
 
     return (
       <Box flexDirection="column" gap="md">
@@ -669,22 +719,24 @@ export const register: Register = (on, options) => {
 
         {focus === HUB && (
           <Box key="detail" flexDirection="column" gap="xs" borderStyle="round" borderColor={ACCENT.maestro} padding="md">
-            <Text weight="semibold">Claude · {w.roles.maestro}</Text>
+            <Text weight="semibold">Claude · {roles.maestro}</Text>
             {boss.isBusy && <Text size="caption" dimColor wrap="truncate">{tell(doing(boss.step), w)}</Text>}
             {checklist(boss.plan)}
           </Box>
         )}
         {focused && (
-          <Box key="detail" flexDirection="column" gap="sm" borderStyle="round" borderColor={ACCENT[costumeOf(focused.type, focused.title)]} padding="md">
+          <Box key="detail" flexDirection="column" gap="sm" borderStyle="round" borderColor={ACCENT[costumeFor(focused)]} padding="md">
             <Box justifyContent="space-between" alignItems="center" gap="sm">
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text weight="semibold" wrap="truncate">{focused.title || w.agent}</Text>
                 <Text size="caption" dimColor wrap="truncate">
-                  {[w.roles[costumeOf(focused.type, focused.title)], focused.type, modelName(focused.model)].filter(Boolean).join(' · ')}
+                  {[roles[costumeFor(focused)], focused.type, modelName(focused.model)].filter(Boolean).join(' · ')}
                 </Text>
               </Box>
+              {hasStage && focused.type && <Button key="dress" label={w.dress} plain dimColor onPress={dressing(kindOf(focused.type))} />}
               {!isDemo && !old && <Button key="talk" label={w.talk} onPress={talkTo(focused.id)} />}
             </Box>
+            {hasStage && !isLook && seen.dressing === kindOf(focused.type) && wardrobe(kindOf(focused.type), costumeFor(focused))}
             <Text size="caption" dimColor tabular>
               {[
                 ...countsOf(focused.acts).map(([phase, n]) => w.counts[phase](n)),
@@ -738,15 +790,63 @@ export const register: Register = (on, options) => {
           </Box>
         )}
 
-        {(list.length > 0 || past.length > 0) && (
+        {(hasStage || list.length > 0 || past.length > 0) && (
           <Box key="tabs" gap="sm">
             {list.length > 0 && <Button key="tab-crew" label={w.crew} plain dimColor={tab !== undefined} onPress={look(({ tab: _, ...v }) => v)} />}
             {list.length > 0 && <Button key="tab-timeline" label={w.timeline} plain dimColor={!isTimeline} onPress={look(v => ({ ...v, tab: 'timeline' }))} />}
             {past.length > 0 && <Button key="tab-history" label={w.history} plain dimColor={tab !== 'history'} onPress={look(v => ({ ...v, tab: 'history' }))} />}
+            {hasStage && <Button key="tab-look" label={w.look} plain dimColor={!isLook} onPress={look(({ tab: was, ...v }) => ({ ...v, ...(was !== 'look' && { tab: 'look' as const }) }))} />}
           </Box>
         )}
 
-        {tab === 'history' ? (
+        {isLook ? (
+          <Box key="look" flexDirection="column" gap="md">
+            <Box flexDirection="column" gap="xs">
+              <Text weight="medium">{w.world}</Text>
+              <Box gap="sm" flexWrap="wrap">
+                {(['studio', 'space'] as const).map(one => (
+                  <Button key={`world-${one}`} plain label={w.worlds[one]} onPress={() => choose($, t => ({ ...t, world: one }))}>
+                    <Box key={`window-${one}`} flexDirection="column" gap="xs" padding="xs" borderStyle="round" borderColor={one === world ? ACCENT.maestro : 'promptBorder'} hover={{ backgroundColor: 'userMessageBackground' }}>
+                      <Svg source={glimpse(one)} alt={w.worlds[one]} width={GLIMPSE.w} height={GLIMPSE.h} />
+                      <Text size="caption" weight={one === world ? 'semibold' : 'regular'}>{one === world ? '● ' : '○ '}{w.worlds[one]}</Text>
+                    </Box>
+                  </Button>
+                ))}
+              </Box>
+            </Box>
+            {!isCalm && (
+              <Box flexDirection="column" gap="xs">
+                <Text weight="medium">{w.motion}</Text>
+                <Box gap="sm">
+                  {(['auto', 'always'] as const).map(one => <Button key={`motion-${one}`} plain dimColor={one !== motion} label={`${one === motion ? '● ' : '○ '}${w.motions[one]}`} onPress={() => choose($, t => ({ ...t, motion: one }))} />)}
+                </Box>
+                <Text size="caption" dimColor>{w.motionHint[motion]}</Text>
+              </Box>
+            )}
+            {kinds.length > 0 && (
+              <Box flexDirection="column" gap="xs">
+                <Text weight="medium">{w.wardrobe}</Text>
+                {kinds.map(kind => {
+                  const worn = costumeOf(kind, list.find(a => kindOf(a.type) === kind)?.title ?? '', costumes)
+                  return (
+                    <Box key={`kind-${kind}`} flexDirection="column" gap="xs">
+                      <Button key={`dress-${kind}`} plain label={`${kind}: ${roles[worn]}`} onPress={dressing(kind)}>
+                        <Box key={`peg-${kind}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }}>
+                          <Svg source={face(world, worn, 'running')} alt={roles[worn]} width={44} height={44} />
+                          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                            <Text weight="medium" wrap="truncate">{kind}</Text>
+                            <Text size="caption" dimColor wrap="truncate">{Object.hasOwn(costumes, kind) ? roles[worn] : `${roles[worn]} · ${w.motions.auto}`}</Text>
+                          </Box>
+                        </Box>
+                      </Button>
+                      {seen.dressing === kind && wardrobe(kind, worn)}
+                    </Box>
+                  )
+                })}
+              </Box>
+            )}
+          </Box>
+        ) : tab === 'history' ? (
           <Box key="history" flexDirection="column" gap="xs">
             {past.map(one => {
               const { head } = recapLines(one.agents, one.startedAt, w)
@@ -806,7 +906,7 @@ export const register: Register = (on, options) => {
               const { about, time: clock, room } = row(a)
               const card = (
                 <Box key={`card-${a.id}`} alignItems="center" gap="sm" padding="xs" hover={{ backgroundColor: 'userMessageBackground' }} {...(a.id === focus && { backgroundColor: 'userMessageBackground' })}>
-                  {hasStage && <Svg source={face(a.costume, a.status)} alt={w.roles[a.costume]} width={44} height={44} />}
+                  {hasStage && <Svg source={face(world, a.costume, a.status)} alt={roles[a.costume]} width={44} height={44} />}
                   <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
                     <Text weight="medium" wrap="truncate" dimColor={a.status === 'planned'}>{a.title}</Text>
                     <Text size="caption" dimColor wrap="truncate">{about}</Text>

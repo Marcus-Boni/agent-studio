@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0 (2026-12-22)
+
+- A second world: **Space**. The maestro becomes the captain of a mothership, and each costume gets a suit and a place of its own: the Moon, Mars, an observatory, a launch pad, a greenhouse, a solar array and an alien's lab, among stars and around a ringed planet
+- A new **Look** tab to make the studio yours: pick the world, dress any type of agent in the costume you like (an agent's details can do it too), and choose how much of the time the stage moves. Your choices are kept for every project
+- The camera goes round again each time a job starts, not only as the studio opens. "Always" in the Look tab keeps it going while someone is at work
+- Pictures without 3D are a fifth smaller
+
 ## 1.3.1 (2026-12-22)
 
 - Fixed: while an agent worked, the stage started its animation over at each of its steps. The camera jumped back as the studio opened, a new island landed more than once, and the computer worked for it

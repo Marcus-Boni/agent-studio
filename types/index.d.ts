@@ -51,11 +51,19 @@ export type Job = { project: string; startedAt: number; agents: Agent[] }
 /** The main conversation, drawn as the maestro; `waitingAt` is since when a prompt of anyone's waits on the person. */
 export type Hub = { isBusy: boolean; waitingAt?: number; askedAt?: number; step?: Step; plan: Task[] }
 
-/** `hushedAt`: when the person hid the line above the prompt; only what comes after it is news. `jobAt`: the past job on stage. */
-export type View = { focus?: string; demoAt?: number; isFollowing?: true; tab?: 'timeline' | 'history'; wasOpened: boolean; hushedAt?: number; jobAt?: number }
+/** `hushedAt`: when the person hid the line above the prompt; only what comes after it is news. `jobAt`: the past job on stage. `dressing`: the type of agent whose wardrobe is open. */
+export type View = { focus?: string; demoAt?: number; isFollowing?: true; tab?: 'timeline' | 'history' | 'look'; wasOpened: boolean; hushedAt?: number; jobAt?: number; dressing?: string }
 
 /** The islands as the pointer finds them: `isAlive` once one has reported, `isBroken` if one failed, `over` the one it is on. */
 export type Touch = { isAlive?: true; isBroken?: true; over?: string }
+
+export type Costume = 'maestro' | 'astronaut' | 'detective' | 'engineer' | 'cook' | 'pilot' | 'explorer' | 'dev'
+
+/** What the stage looks like: everybody's costumes, sets and sky. */
+export type World = 'studio' | 'space'
+
+/** What the person chose, in every project: the world, how much of the time it moves, and what each type of agent wears. */
+export type Taste = { world: World; motion: 'auto' | 'always'; costumes: Record<string, Costume> }
 
 export type AlertKind = 'asks' | 'quiet' | 'loop' | 'clash'
 
@@ -70,6 +78,7 @@ declare module 'claude-code' {
       pace: Shaped<Record<string, number[]>>
       /** This project's last jobs, newest first. */
       jobs: Shaped<Job[]>
+      taste: Shaped<Taste>
       now: number
     }
     /** Another plugin's, read when it is installed; its shape is checked, not trusted. */

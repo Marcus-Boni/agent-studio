@@ -19,6 +19,12 @@ export const num = (v: number): string => String(Math.round(v * 100) / 100)
 export const xml = (s: string): string =>
   s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
 
+/** Fixed scatter, 0 to 1, so the same shot always draws the same picture. */
+export const scatter = (i: number, k: number): number => {
+  const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453
+  return v - Math.floor(v)
+}
+
 /** Where the camera draws a point, for framing the scene. */
 export const project = (x: number, y: number, z: number, yaw: number): [number, number] => {
   const s = Math.sin((yaw * Math.PI) / 180)
@@ -28,8 +34,8 @@ export const project = (x: number, y: number, z: number, yaw: number): [number, 
 
 /** One look around: to a side, to the other, and back to rest. */
 export const ORBIT_MS = 12_000
-const EASE = 'cubic-bezier(.3642,0,.6358,1)'
-/** Where the camera is, this long after it set off. The cosine is what EASE draws. */
+export const ORBIT_EASE = 'cubic-bezier(.3642,0,.6358,1)'
+/** Where the camera is, this long after it set off. The cosine is what ORBIT_EASE draws. */
 export const yawAt = (ms: number): number => {
   const part = Math.min(1, Math.max(0, ms / ORBIT_MS))
   const ease = (from: number, to: number, t: number): number => from + ((to - from) * (1 - Math.cos(t * Math.PI))) / 2
@@ -164,7 +170,7 @@ const facing = (yaw: number): string => `transform:rotateY(${yaw}deg) rotateX(${
 export const ENGINE_CSS =
   'div,i,b,i>svg{position:absolute;left:0;top:0;display:block;font-style:normal;transform-origin:0 0}div,i{transform-style:preserve-3d}i>svg{width:1px;height:1px;overflow:visible}' +
   `.tilt{${camera(YAW.rest)}}.facing{${facing(YAW.rest)}}` +
-  `.live .tilt{animation:orbit ${ORBIT_MS}ms ${EASE} var(--tour)}.live .facing{animation:face ${ORBIT_MS}ms ${EASE} var(--tour)}` +
+  `.live .tilt{animation:orbit ${ORBIT_MS}ms ${ORBIT_EASE} var(--tour)}.live .facing{animation:face ${ORBIT_MS}ms ${ORBIT_EASE} var(--tour)}` +
   `@keyframes orbit{25%{${camera(YAW.max)}}75%{${camera(YAW.min)}}}@keyframes face{25%{${facing(YAW.max)}}75%{${facing(YAW.min)}}}` +
   GEM_CSS
 
@@ -218,3 +224,10 @@ export const flatten = (markup: string): string =>
     // Neighbours of one color are one shape.
     .replace(/" fill="([^"]*)"\/><path d="(?=M[^"]*" fill="\1"\/>)/g, '')
 
+const RUN = /(?:<path d="[^"]*" fill="#\w{6}"\/>)+/g
+/** Shapes a flattened world holds more than once, such as everybody's legs, are written once and pointed at. */
+export const pooled = (flat: string): string => {
+  const times = new Map<string, number>()
+  for (const [run] of flat.matchAll(RUN)) times.set(run, (times.get(run) ?? 0) + 1)
+  return flat.replace(RUN, run => ((times.get(run) ?? 0) > 1 ? `<use href="#${drawings.name(run)}"/>` : run))
+}

@@ -1,11 +1,20 @@
 // The cast: savvy-flow's pixel crabs rebuilt in 3D, each on a set of its own.
+// A role is what an agent does; what it wears and where it stands is up to the
+// Art of each world. The studio's is here, the others have a file each.
 // Same grid as the originals: a 16-wide body, 4x4 claws, 2-wide legs.
 
+import type { Costume } from '../types'
 import { board, disc, gem, group, plane, plate, shade, solid } from './voxel'
 import type { Box } from './voxel'
 
-export type Costume = 'maestro' | 'astronaut' | 'detective' | 'engineer' | 'cook' | 'pilot' | 'explorer' | 'dev'
+export type { Costume }
 export type Status = 'running' | 'done' | 'failed' | 'planned'
+
+/** What one role wears. Under a `suit` only the face shows its `skin`; `gait` names whose steps it walks in. */
+export type Wear = { hat: Box[]; face?: string; held?: string; isDomed?: boolean; suit?: string; gloves?: string; skin?: string; gait?: Costume }
+/** Where it stands: what is drawn behind it, what before it, and how high it floats. */
+export type Stand = { back: string; front?: string; lift?: number }
+export type Art = { wear: (costume: Costume) => Wear; set: (costume: Costume, accent: string) => Stand }
 
 export const ACCENT: Record<Costume, string> = {
   maestro: '#E8A33D',
@@ -17,6 +26,8 @@ export const ACCENT: Record<Costume, string> = {
   explorer: '#35B5C4',
   dev: '#D97757',
 }
+/** What an agent can be given to wear; the maestro's is the maestro's. */
+export const WARDROBE: readonly Costume[] = (Object.keys(ACCENT) as Costume[]).filter(costume => costume !== 'maestro')
 
 const TIERS = new Map<string, Costume>([
   ['savvy-fable', 'astronaut'],
@@ -36,8 +47,13 @@ const BY_WORD: [RegExp, Costume][] = [
   [/implement|cria|crear|escrib|escrev|write|feature|tela|page|pantalla/, 'cook'],
 ]
 
-export const costumeOf = (type: string, task: string): Costume => {
-  const bare = type.replace(/^.*:/, '').toLowerCase()
+/** An agent's type without its plugin's name: what the person dresses. */
+export const kindOf = (type: string): string => type.replace(/^.*:/, '').toLowerCase()
+
+export const costumeOf = (type: string, task: string, picks: Readonly<Record<string, Costume>> = {}): Costume => {
+  const bare = kindOf(type)
+  const picked = Object.hasOwn(picks, bare) ? picks[bare] : undefined
+  if (picked) return picked
   const tier = TIERS.get(bare)
   if (tier) return tier
   for (const words of [bare, task.toLowerCase()]) {
@@ -47,16 +63,16 @@ export const costumeOf = (type: string, task: string): Costume => {
   return 'dev'
 }
 
-const CLAY = '#D97757'
-const INK = '#1F1E1D'
-const STEEL = '#C9CCD2'
+export const CLAY = '#D97757'
+export const INK = '#1F1E1D'
+export const STEEL = '#C9CCD2'
 const WOOD = '#8A5A34'
-const GOLD = '#F5C542'
-const PAPER = '#F4EFE2'
+export const GOLD = '#F5C542'
+export const PAPER = '#F4EFE2'
 
-const px = (x: number, y: number, w: number, h: number, fill: string, cls = ''): string =>
+export const px = (x: number, y: number, w: number, h: number, fill: string, cls = ''): string =>
   `<rect${cls ? ` class="${cls}"` : ''} x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`
-const line = (d: string, stroke: string, w = 0.8, cls = ''): string =>
+export const line = (d: string, stroke: string, w = 0.8, cls = ''): string =>
   `<path${cls ? ` class="${cls}"` : ''} d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
 
 // ---------------------------------------------------------------------------
@@ -111,16 +127,17 @@ const HELD: Partial<Record<Costume, string>> = {
   explorer: plate(12, 13, 1.4, `<path d="M-.9 0L-.9-10Q0-13.4 2.2-14.4 1.4-10 .9 0z" fill="#DDE2E8"/>${px(-2.6, -0.4, 5.2, 1.2, '#D9A92C')}${px(-0.7, 0.8, 1.4, 2.8, '#6B4322')}`, 'fence', 0.8),
 }
 
-const legs = (z: number, xs: number[]): string => solid(xs.map((x): Box => [x, 0, z, 2, 4, 3, CLAY]), 'lr')
-const claw = (x: number): string => solid([[x, 7, -2, 4, 4, 4, CLAY]])
-
 /** One crab standing at the origin. */
-export const crab = (costume: Costume): string => {
-  const reach = costume === 'astronaut' ? 9.6 : 8
+export const crab = (costume: Costume, art: Art): string => {
+  const { hat, face = '', held = '', isDomed, suit, skin = CLAY, gloves = skin, gait = costume } = art.wear(costume)
+  const legs = (z: number, xs: number[]): string => solid(xs.map((x): Box => [x, 0, z, 2, 4, 3, suit ?? skin]), 'lr')
+  const claw = (x: number): string => solid([[x, 7, -2, 4, 4, 4, gloves]])
+  const body: Box[] = suit ? [[-8, 4, -5, 16, 7, 10, suit], [-8, 11, -5, 16, 5, 10, skin]] : [[-8, 4, -5, 16, 12, 10, skin]]
+  const reach = isDomed ? 9.6 : 8
   return (
-    `<i class="c-${costume}"><i class="la">${legs(-4, [-8, 2])}</i><i class="lb">${legs(-4, [-4, 6])}</i><i class="la">${legs(1, [-8, 2])}</i><i class="lb">${legs(1, [-4, 6])}</i>` +
-    `<i class="bd"><i class="al">${claw(-reach - 4)}</i>${solid([[-8, 4, -5, 16, 12, 10, CLAY], ...HATS[costume]])}${EYES}${FACE[costume] ?? ''}${costume === 'astronaut' ? DOME : ''}` +
-    `<i class="ar">${claw(reach)}${HELD[costume] ?? ''}</i></i></i>`
+    `<i class="c-${gait}"><i class="la">${legs(-4, [-8, 2])}</i><i class="lb">${legs(-4, [-4, 6])}</i><i class="la">${legs(1, [-8, 2])}</i><i class="lb">${legs(1, [-4, 6])}</i>` +
+    `<i class="bd"><i class="al">${claw(-reach - 4)}</i>${solid([...body, ...hat])}${EYES}${face}${isDomed ? DOME : ''}` +
+    `<i class="ar">${claw(reach)}${held}</i></i></i>`
   )
 }
 
@@ -134,13 +151,13 @@ const island = (color: string, accent: string): string =>
   plane('l', -HALF, 0, HALF, '<rect y="1.3" width="44" height="6.7" fill="#17151a" fill-opacity=".62"/>') +
   plane('r', HALF, 0, HALF, `<rect width="44" height="1.3" fill="${shade(accent, -0.25)}"/>`)
 
-const floor = (art: string): string => plane('t', 0, 0.02, 0, art)
+export const floor = (art: string): string => plane('t', 0, 0.02, 0, art)
 // A backdrop panel standing at the rear of the island; `art` is drawn inside 36 x 24.
-const wall = (color: string, art: string, h = 24): string =>
+export const wall = (color: string, art: string, h = 24): string =>
   solid([[-18, 0, -21, 36, h, 1.6, color]]) + plane('l', -18, h, -19.38, art)
-const shadow = floor('<ellipse class="shade" rx="12" ry="9" fill="#000" fill-opacity=".28"/>')
+export const shadow = floor('<ellipse class="shade" rx="12" ry="9" fill="#000" fill-opacity=".28"/>')
 
-const SETS: Record<Costume, (accent: string) => { back: string; front?: string; lift?: number }> = {
+const SETS: Record<Costume, (accent: string) => Stand> = {
   maestro: accent => ({
     back:
       disc(18, -11, -6, '#1D1916', '#2A2420') +
@@ -256,15 +273,21 @@ const SETS: Record<Costume, (accent: string) => { back: string; front?: string; 
   }),
 }
 
-function cog(x: number, y: number, r: number, color: string, cls: string): string {
+export const STUDIO: Art = {
+  wear: costume => ({ hat: HATS[costume], isDomed: costume === 'astronaut', ...(FACE[costume] && { face: FACE[costume] }), ...(HELD[costume] && { held: HELD[costume] }) }),
+  set: (costume, accent) => SETS[costume](accent),
+}
+
+export function cog(x: number, y: number, r: number, color: string, cls: string): string {
   const teeth = Array.from({ length: 8 }, (_, i) => `<rect x="${-r * 0.17}" y="${-r}" width="${r * 0.34}" height="${r * 0.4}" transform="rotate(${i * 45})" fill="${color}"/>`).join('')
   return `<g transform="translate(${x} ${y})"><g class="${cls}">${teeth}<circle r="${r * 0.56}" fill="none" stroke="${color}" stroke-width="${r * 0.34}"/></g></g>`
 }
 
 /** The whole island: its set, the crab in the middle, and what stands before it. */
-export const diorama = (costume: Costume): string => {
-  const set = SETS[costume](ACCENT[costume])
-  return set.back + (set.lift ? group(0, set.lift, 0, crab(costume)) : crab(costume)) + (set.front ?? '')
+export const diorama = (costume: Costume, art: Art): string => {
+  const { back, front = '', lift } = art.set(costume, ACCENT[costume])
+  const actor = crab(costume, art)
+  return back + (lift ? group(0, lift, 0, actor) : actor) + front
 }
 
 /** A task still waiting for its agent: the island as a hologram. */

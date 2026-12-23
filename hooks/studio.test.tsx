@@ -5,7 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import type { Agent, Task } from '../types'
 import { costumeOf } from './cast'
 import type { Costume } from './cast'
-import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tell, touched, usual, working } from './crew'
+import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tasteOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
 import { closeUp, hits, kinOf, layout, LIGHT_MS, MAX_ISLANDS, MIDDLE, posesAt, scene, treeOf } from './scene'
 import type { Hit } from './scene'
@@ -632,30 +632,117 @@ test('the fullest stage fits the image limit', () => {
   }))
   const { overview, spots } = layout(12, 900, 620)
   const was = new Map(actors.map((a, i) => [a.id, spots[(i + 5) % 12] ?? { x: 0, z: 0 }]))
-  const shot = { w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
-  const light = { id: '0', at: T0, from: posesAt(actors, { id: '1', at: 0, from: new Map() }, T0) }
-  const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
-  for (const svg of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [scene({ ...shot, motion }), scene({ ...shot, motion, light, sign })])) {
-    expect(svg.length).toBeLessThan(131_072)
-    // The picture is XML: one stray bracket in its style and the whole stage is gone.
-    expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
-    expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
-    // Tags close in the order they open, in 3D and flattened.
-    const open: string[] = []
-    for (const [, end, tag = '', alone] of svg.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) if (end) expect(open.pop()).toBe(tag); else if (!alone) open.push(tag)
-    expect(open).toEqual([])
+  for (const world of ['studio', 'space'] as const) {
+    const shot = { world, w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
+    const light = { id: '0', at: T0, from: posesAt(actors, { id: '1', at: 0, from: new Map() }, T0) }
+    const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
+    for (const [motion, svg] of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [[motion, scene({ ...shot, motion })], [motion, scene({ ...shot, motion, light, sign })]] as const)) {
+      if (motion === 'far' || motion === 'still') expect(isCheap(svg)).toBe(true)
+      expect(svg.length).toBeLessThan(131_072)
+      // The picture is XML: one stray bracket in its style and the whole stage is gone.
+      expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
+      // A world's own motion that took a name already in use would replace it.
+      const moves = [...svg.matchAll(/@keyframes ([\w-]+)/g)].map(found => found[1])
+      expect(moves).toEqual([...new Set(moves)])
+      expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
+      // Tags close in the order they open, in 3D and flattened.
+      const open: string[] = []
+      for (const [, end, tag = '', alone] of svg.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) if (end) expect(open.pop()).toBe(tag); else if (!alone) open.push(tag)
+      expect(open).toEqual([])
+    }
+    // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
+    const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
+    const flight = scene({ ...shot, camera: { from: overview, to: near, movedAt: T0 } })
+    const scales = [...flight.matchAll(/even\{(?:from\{)?transform:scale\(([\d.]+)\)/g)].map(found => Number(found[1]))
+    expect(scales).toEqual([near, overview].map(({ zoom }) => Math.round(1e4 / zoom) / 1e4))
+    expect(flight).toContain('<g class="even"><g class="chip')
+    // A narrow panel keeps the end of the chain, in names one can read.
+    const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
+    const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
+    expect(said(900)).toEqual(long.map(one => one.name))
+    expect(said(320)).toEqual(['…', 'Write its tests', 'Run its tests'])
   }
-  // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
-  const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
-  const flight = scene({ ...shot, camera: { from: overview, to: near, movedAt: T0 } })
-  const scales = [...flight.matchAll(/even\{(?:from\{)?transform:scale\(([\d.]+)\)/g)].map(found => Number(found[1]))
-  expect(scales).toEqual([near, overview].map(({ zoom }) => Math.round(1e4 / zoom) / 1e4))
-  expect(flight).toContain('<g class="even"><g class="chip')
-  // A narrow panel keeps the end of the chain, in names one can read.
-  const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
-  const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
-  expect(said(900)).toEqual(long.map(one => one.name))
-  expect(said(320)).toEqual(['…', 'Write its tests', 'Run its tests'])
+})
+
+test('a world and a costume are chosen in the pane, seen at once, and kept for every session', async ($, on) => {
+  const { kept, clock } = engine(on)
+  // There to be chosen before the first agent ever comes, and only where there is a stage to see it on.
+  const early = await $.ui.mount(pane('desktop'))
+  await early.press({ key: 'tab-look' })
+  expect(await early.find({ key: 'world-space' })).toBeDefined()
+  const phone = await $.ui.mount(pane('mobile'))
+  expect([await phone.find({ key: 'world-space' }), await phone.find({ key: 'tab-look' })]).toEqual([undefined, undefined])
+  await phone.unmount()
+  await early.press({ key: 'tab-look' })
+  await early.unmount()
+  await spawn($, 'Map payments', 'shop:Explore')
+  await spawn($, 'Map refunds')
+  await spawn($, 'Review the diff', 'reviewer')
+  const ui = await $.ui.mount(pane('desktop'))
+  const shown = async () => {
+    const { source, alt } = (await ui.findAll({ type: 'Svg' })).find(svg => String(svg.props.source).includes('id="sky"'))?.props ?? {}
+    return { isSpace: String(source).includes('id="giant"'), alt: String(alt) }
+  }
+  // Nobody at work, so nothing else would have it drawn again.
+  for (const id of ['a1', 'a2', 'a3']) await finish($, id)
+  await clock.advance(200_000)
+  expect(await shown()).toMatchObject({ isSpace: false })
+  await ui.press({ key: 'tab-look' })
+  await ui.press({ key: 'world-space' })
+  expect(await shown()).toEqual({ isSpace: true, alt: '3D stage: Map payments, Mars explorer · done; Map refunds, Mars explorer · done; Review the diff, Astronomer · done' })
+  // One pick dresses every agent of the type, whichever plugin it comes from.
+  await ui.press({ key: 'dress-explore' })
+  await ui.press({ key: 'wear-astronaut' })
+  expect((await shown()).alt).toBe('3D stage: Map payments, Astronaut · done; Map refunds, Astronaut · done; Review the diff, Astronomer · done')
+  expect(kept.taste).toEqual({ world: 'space', motion: 'auto', costumes: { explore: 'astronaut' } })
+  // The same from an agent's details, and back to the studio's own choice.
+  await ui.press({ key: 'tab-look' })
+  await ui.press({ key: 'agent-a2' })
+  await ui.press({ key: 'wear-auto' })
+  expect((await shown()).alt).toContain('Map refunds, Mars explorer')
+  expect(kept.taste).toEqual({ world: 'space', motion: 'auto', costumes: {} })
+  await ui.unmount()
+})
+
+test('what was chosen in another session is there from the start, except what makes no sense here', async ($, on) => {
+  engine(on, { store: { taste: { world: 'space', motion: 'always', costumes: { explore: 'pilot', plan: 'maestro', review: 'wizard', x: 3 } } } })
+  await $.session.start({ cwd: '/work/shop', source: 'startup' } as never)
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(pane('terminal'))
+  expect(await ui.find({ type: 'Text', text: /Map payments · Rocket pilot/ })).toBeDefined()
+  await ui.unmount()
+  expect(tasteOf({ world: 'space', motion: 'always', costumes: { explore: 'pilot', plan: 'maestro', review: 'wizard', x: 3 } })).toEqual({ world: 'space', motion: 'always', costumes: { explore: 'pilot' } })
+  for (const junk of [undefined, null, 'space', { world: 'moon', motion: 1, costumes: [] }]) expect(tasteOf(junk)).toEqual({ world: 'studio', motion: 'auto', costumes: {} })
+  expect(costumeOf('constructor', '', {})).toBe('dev')
+})
+
+test('the camera goes round again for each new job, and without a rest for who wants it so', async ($, on) => {
+  const { clock } = engine(on)
+  const is3D = async () => (await stageOf(ui)).includes('foreignObject')
+  await spawn($, 'Map payments')
+  const ui = await $.ui.mount(pane('desktop'))
+  await clock.advance(ORBIT_MS + 1000)
+  expect(await is3D()).toBe(false)
+  // One more of the same job is no new job.
+  await spawn($, 'Map refunds')
+  expect(await is3D()).toBe(false)
+  await finish($, 'a1')
+  await finish($, 'a2')
+  await clock.advance(6000)
+  await spawn($, 'Fix the tests')
+  expect(await is3D()).toBe(true)
+  await clock.advance(ORBIT_MS + 1000)
+  expect(await is3D()).toBe(false)
+  await ui.press({ key: 'tab-look' })
+  await ui.press({ key: 'motion-always' })
+  for (let s = 0; s < 40; s++) {
+    expect(await is3D()).toBe(true)
+    await clock.advance(1000)
+  }
+  await ui.press({ key: 'motion-auto' })
+  await clock.advance(ORBIT_MS + 1000)
+  expect(await is3D()).toBe(false)
+  await ui.unmount()
 })
 
 test('everyone running is on stage before anyone finished, and the plan fills what is left', () => {

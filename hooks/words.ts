@@ -1,7 +1,7 @@
 // Everything the mod says, in each language it speaks.
 
-import type { Act, AlertKind, Why } from '../types'
-import type { Costume, Status } from './cast'
+import type { Act, AlertKind, Costume, Why, World } from '../types'
+import type { Status } from './cast'
 
 export type Lang = 'en' | 'pt' | 'es'
 const LANGS: readonly Lang[] = ['en', 'pt', 'es']
@@ -22,7 +22,10 @@ const en = {
   opened: 'Agent Studio is open.',
   demoOn: 'Demo on for about 50 seconds, with made-up agents.',
   noPane: 'This surface has no room for a panel.',
-  roles: { maestro: 'Maestro', astronaut: 'Astronaut', detective: 'Detective', engineer: 'Engineer', cook: 'Cook', pilot: 'Pilot', explorer: 'Explorer', dev: 'Dev' } as Record<Costume, string>,
+  roles: {
+    studio: { maestro: 'Maestro', astronaut: 'Astronaut', detective: 'Detective', engineer: 'Engineer', cook: 'Cook', pilot: 'Pilot', explorer: 'Explorer', dev: 'Dev' },
+    space: { maestro: 'Captain', astronaut: 'Astronaut', detective: 'Astronomer', engineer: 'Engineer', cook: 'Gardener', pilot: 'Rocket pilot', explorer: 'Mars explorer', dev: 'Alien' },
+  } as Record<World, Record<Costume, string>>,
   acts: { read: 'reading', search: 'searching', edit: 'editing', run: 'running', web: 'on the web:', agent: 'delegating', tool: 'using', think: 'thinking' } as Record<Act, string>,
   states: { running: 'working', done: 'done', failed: 'stopped early', planned: 'up next' } as Record<Status, string>,
   tally: {
@@ -63,6 +66,18 @@ const en = {
   crew: 'Crew',
   timeline: 'Timeline',
   history: 'History',
+  look: 'Look',
+  world: 'World',
+  worlds: { studio: 'Studio', space: 'Space' } as Record<World, string>,
+  motion: 'Motion',
+  motions: { auto: 'Automatic', always: 'Always' },
+  motionHint: {
+    auto: 'The camera goes round when the studio opens and when a job starts, then rests to spare the computer.',
+    always: 'The camera never stops while someone is at work. It asks much more of the computer.',
+  },
+  wardrobe: 'Wardrobe',
+  wears: (type: string) => `Every ${type} agent wears`,
+  dress: 'Change costume',
   back: 'Back to now',
   clearHistory: "Clear this project's history",
   stopped: { aborted: 'interrupted', refusal: 'the model refused the task', error: 'API error or context limit', lost: 'the session closed first' } as Record<Why, string>,
@@ -97,7 +112,10 @@ const pt: Words = {
   opened: 'Agent Studio aberto.',
   demoOn: 'Demonstração no ar por uns 50 segundos, com agentes de mentira.',
   noPane: 'Aqui não há espaço para um painel.',
-  roles: { maestro: 'Maestro', astronaut: 'Astronauta', detective: 'Detetive', engineer: 'Engenheiro', cook: 'Cozinheiro', pilot: 'Piloto', explorer: 'Explorador', dev: 'Dev' },
+  roles: {
+    studio: { maestro: 'Maestro', astronaut: 'Astronauta', detective: 'Detetive', engineer: 'Engenheiro', cook: 'Cozinheiro', pilot: 'Piloto', explorer: 'Explorador', dev: 'Dev' },
+    space: { maestro: 'Capitão', astronaut: 'Astronauta', detective: 'Astrônomo', engineer: 'Engenheiro', cook: 'Jardineiro', pilot: 'Piloto de foguete', explorer: 'Explorador de Marte', dev: 'Alienígena' },
+  },
   acts: { read: 'lendo', search: 'procurando', edit: 'editando', run: 'rodando', web: 'na web:', agent: 'delegando', tool: 'usando', think: 'pensando' },
   states: { running: 'trabalhando', done: 'pronto', failed: 'parou antes do fim', planned: 'na fila' },
   tally: {
@@ -138,6 +156,18 @@ const pt: Words = {
   crew: 'Equipe',
   timeline: 'Linha do tempo',
   history: 'Histórico',
+  look: 'Visual',
+  world: 'Mundo',
+  worlds: { studio: 'Estúdio', space: 'Espaço' },
+  motion: 'Movimento',
+  motions: { auto: 'Automático', always: 'Sempre' },
+  motionHint: {
+    auto: 'A câmera dá uma volta quando o estúdio abre e quando um trabalho começa; depois descansa, para poupar o computador.',
+    always: 'A câmera não para enquanto alguém trabalha. Exige bem mais do computador.',
+  },
+  wardrobe: 'Guarda-roupa',
+  wears: type => `Todo agente ${type} veste`,
+  dress: 'Trocar figurino',
   back: 'Voltar ao agora',
   clearHistory: 'Limpar o histórico deste projeto',
   stopped: { aborted: 'interrompido', refusal: 'o modelo recusou a tarefa', error: 'erro na API ou limite de contexto', lost: 'a sessão fechou antes' },
@@ -168,7 +198,10 @@ const es: Words = {
   opened: 'Agent Studio está abierto.',
   demoOn: 'Demostración durante unos 50 segundos, con agentes ficticios.',
   noPane: 'Aquí no hay espacio para un panel.',
-  roles: { maestro: 'Maestro', astronaut: 'Astronauta', detective: 'Detective', engineer: 'Ingeniero', cook: 'Cocinero', pilot: 'Piloto', explorer: 'Explorador', dev: 'Dev' },
+  roles: {
+    studio: { maestro: 'Maestro', astronaut: 'Astronauta', detective: 'Detective', engineer: 'Ingeniero', cook: 'Cocinero', pilot: 'Piloto', explorer: 'Explorador', dev: 'Dev' },
+    space: { maestro: 'Capitán', astronaut: 'Astronauta', detective: 'Astrónomo', engineer: 'Ingeniero', cook: 'Jardinero', pilot: 'Piloto de cohete', explorer: 'Explorador de Marte', dev: 'Alienígena' },
+  },
   acts: { read: 'leyendo', search: 'buscando', edit: 'editando', run: 'ejecutando', web: 'en la web:', agent: 'delegando', tool: 'usando', think: 'pensando' },
   states: { running: 'trabajando', done: 'listo', failed: 'se detuvo antes', planned: 'en cola' },
   tally: {
@@ -209,6 +242,18 @@ const es: Words = {
   crew: 'Equipo',
   timeline: 'Línea de tiempo',
   history: 'Historial',
+  look: 'Aspecto',
+  world: 'Mundo',
+  worlds: { studio: 'Estudio', space: 'Espacio' },
+  motion: 'Movimiento',
+  motions: { auto: 'Automático', always: 'Siempre' },
+  motionHint: {
+    auto: 'La cámara da una vuelta cuando se abre el estudio y cuando empieza un trabajo; después descansa, para cuidar el equipo.',
+    always: 'La cámara no para mientras alguien trabaja. Le exige mucho más al equipo.',
+  },
+  wardrobe: 'Vestuario',
+  wears: type => `Todo agente ${type} viste`,
+  dress: 'Cambiar vestuario',
   back: 'Volver a ahora',
   clearHistory: 'Borrar el historial de este proyecto',
   stopped: { aborted: 'interrumpido', refusal: 'el modelo rechazó la tarea', error: 'error de la API o límite de contexto', lost: 'la sesión se cerró antes' },

@@ -5,10 +5,26 @@
 // frame, so a stage in full motion takes a processor core and one that changes
 // pose once a second takes next to nothing.
 
-import type { Act } from '../types'
-import { ACCENT, CAST_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, crab, diorama, ghost } from './cast'
-import type { Costume, Status } from './cast'
-import { ENGINE_CSS, YAW, assets, flatten, gem, group, liveBoard, livePlane, num, project, shade, xml } from './voxel'
+import type { Act, World } from '../types'
+import { ACCENT, CAST_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost } from './cast'
+import type { Art, Costume, Status } from './cast'
+import { SKY, SPACE } from './space'
+import { ENGINE_CSS, YAW, assets, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, xml } from './voxel'
+
+/** What is around the islands: `back` stays put on screen, `ground` lies under them around where the camera looks, or around the maestro. */
+export type Sky = { css: string; defs: string; back: (w: number, h: number) => string; ground: (camera: Spot, home: Spot) => string }
+
+const circles = (at: Spot, attributes: string, rings: readonly (readonly [r: number, wide: number, opacity: number])[]): string =>
+  `<g transform="translate(${num(at.x)} ${num(at.z)})" fill="none" ${attributes}>${rings.map(([r, wide, o]) => `<circle r="${r}" stroke-width="${wide}" stroke-opacity="${o}"/>`).join('')}</g>`
+
+const HOUSE: Sky = {
+  css: '',
+  defs: `<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".7" fill="var(--dot)"/></pattern>`,
+  back: () => '',
+  // The dots thin out ring by ring, none over another: a mask, or rings that overlap, take longer to paint than all the islands.
+  ground: camera => circles(camera, 'stroke="url(#dots)"', [[80, 160, 0.8], [197.5, 75, 0.6], [272.5, 75, 0.4], [347.5, 75, 0.2]]),
+}
+const WORLDS: Record<World, { art: Art; sky: Sky }> = { studio: { art: STUDIO, sky: HOUSE }, space: { art: SPACE, sky: SKY } }
 
 /** The main conversation's place on stage, among agents' ids. */
 export const HUB = 'hub'
@@ -38,6 +54,7 @@ export type Camera = { x: number; z: number; lift: number; zoom: number }
 export type Motion = 'tour' | 'near' | 'far' | 'still'
 
 export type Shot = {
+  world: World
   w: number
   h: number
   /** Milliseconds since the epoch; keeps loops in phase from one drawing to the next. */
@@ -295,12 +312,6 @@ const BADGE = {
   failed: '<circle r="8.5" fill="#D9534A"/><path d="M-3-3l6 6M3-3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
 }
 
-// Fixed scatter, so the same shot always draws the same picture.
-const scatter = (i: number, k: number): number => {
-  const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453
-  return v - Math.floor(v)
-}
-
 const confetti = (since: number): string =>
   `<g class="burst" style="--age:${since}s">${Array.from({ length: 18 }, (_, i) => {
     const angle = scatter(i, 1) * Math.PI * 2
@@ -393,6 +404,7 @@ const CALM = '*{animation:none!important}'
 
 export const scene = (shot: Shot): string => {
   const { w, h, camera, motion } = shot
+  const { art, sky } = WORLDS[shot.world]
   const isFlat = motion !== 'tour'
   const isMoving = motion === 'tour' || motion === 'near'
   const actors = shot.actors.slice(0, MAX_ISLANDS)
@@ -472,7 +484,7 @@ export const scene = (shot: Shot): string => {
       svg: group(
         spot.x, 0, spot.z,
         `<i class="rise" style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${num(i * 1.3)}s)">` +
-          `${a.status === 'planned' ? ghost() : diorama(a.costume)}${nameplate(a)}${above}${party}</i></i></i>`,
+          `${a.status === 'planned' ? ghost() : diorama(a.costume, art)}${nameplate(a)}${above}${party}</i></i></i>`,
       ),
     })
     if (a.chip && isRunning) (isAlert ? urgent : labels).push({ id: a.id, svg: `<i class="lift">${liveBoard(spot.x, 38, spot.z, chip(isAlert ? ALERT : accent, a.chip, spot, camera.to, w))}</i>` })
@@ -484,7 +496,7 @@ export const scene = (shot: Shot): string => {
     id: HUB,
     depth: home.x + home.z,
     color: ACCENT.maestro,
-    svg: group(home.x, 0, home.z, `<i class="rise"><i class="sway" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${diorama('maestro')}</i></i>`),
+    svg: group(home.x, 0, home.z, `<i class="rise"><i class="sway" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${diorama('maestro', art)}</i></i>`),
   })
   islands.sort((a, b) => a.depth - b.depth)
 
@@ -496,8 +508,7 @@ export const scene = (shot: Shot): string => {
     .map(s => `<g transform="translate(${num(home.x)} ${num(home.z)})"><circle class="ripple" r="1" fill="none" stroke="${ACCENT.maestro}" stroke-width="1.2" vector-effect="non-scaling-stroke" style="animation-delay:calc(var(--now) - ${s}s)"/></g>`)
     .join('')
   const glow = [...used].map(c => `<radialGradient id="p-${c}"><stop stop-color="${ACCENT[c]}" stop-opacity=".42"/><stop offset=".5" stop-color="${ACCENT[c]}" stop-opacity=".12"/><stop offset="1" stop-color="${ACCENT[c]}" stop-opacity="0"/></radialGradient>`).join('')
-  // The dots thin out ring by ring, none over another: a mask, or rings that overlap, take longer to paint than all the islands.
-  const ground = `<g transform="translate(${num(camera.to.x)} ${num(camera.to.z)})" fill="none" stroke="url(#dots)">${[[80, 160, 0.8], [197.5, 75, 0.6], [272.5, 75, 0.4], [347.5, 75, 0.2]].map(([r, wide, o]) => `<circle r="${r}" stroke-width="${wide}" stroke-opacity="${o}"/>`).join('')}</g>${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
+  const ground = `${sky.ground(camera.to, home)}${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
   const floats = [...labels, ...urgent]
   const drawn = (list: { id: string; svg: string }[], ids: string[]): string => list.filter(one => ids.includes(one.id)).map(one => one.svg).join('')
   // Islands that fade alike share a layer, the darkest at the back and the one under the light in front.
@@ -509,7 +520,7 @@ export const scene = (shot: Shot): string => {
   const layers = [...alike.values()].map(ids => ({ ids, first: ids[0] ?? HUB, to: aim.get(ids[0] ?? HUB) ?? REST })).sort((a, b) => b.to.dim - a.to.dim || a.to.up - b.to.up)
   const dusk = (style: string): string =>
     isFlat ? `<rect class="lamp" width="${w}" height="${h}" fill="var(--sky)" style="${style}"/>` : `<b class="lamp" style="width:${w}px;height:${h}px;background:var(--sky);${style}"/>`
-  const world = light
+  const plain = light
     ? shotFrom(livePlane('t', 0, -26, 0, ground)) +
       dusk(`--o0:${num((light.from.get('')?.dim ?? 0) * DUSK)};--o1:${num((aim.get('')?.dim ?? 0) * DUSK)}`) +
       [...aim.keys()].map(beam).join('') +
@@ -520,8 +531,9 @@ export const scene = (shot: Shot): string => {
       ).join('') +
       shotFrom(motes)
     : shotFrom(livePlane('t', 0, -26, 0, ground) + islands.map(one => one.svg).join('') + motes + floats.map(one => one.svg).join(''))
+  const world = isFlat ? pooled(plain) : plain
   const { css, defs } = assets(world)
-  const moves = STAGE_CSS + (light ? LIGHT_CSS : '')
+  const moves = STAGE_CSS + sky.css + (light ? LIGHT_CSS : '')
   const sheet = isMoving ? moves + CAST_CSS : settled(moves) + STILL_CSS + (motion === 'far' ? POSES_CSS : '')
 
   return (
@@ -530,14 +542,14 @@ export const scene = (shot: Shot): string => {
     `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to, isFlat)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from, isFlat)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
     `<defs>${defs}${glow}<radialGradient id="sky" cy=".42" r=".8"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--deep)"/></radialGradient>` +
     `<radialGradient id="shade"><stop stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
-    `<pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="6" cy="6" r=".7" fill="var(--dot)"/></pattern><clipPath id="card"><rect width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
-    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/>${motion === 'far' ? posed(world, shot.at) : isFlat ? world : `<foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>`}${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
+    `${sky.defs}<clipPath id="card"><rect width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
+    `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/>${motion === 'far' ? posed(sky.back(w, h) + world, shot.at) : isFlat ? sky.back(w, h) + world : `${sky.back(w, h)}<foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>`}${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
   )
 }
 
 /** A crab alone, for its row in the list. It stands still: seven that moved cost most of a processor core. */
-export const portrait = (costume: Costume, status: Status, size: number): string => {
-  const model = flatten(crab(costume))
+export const portrait = (costume: Costume, status: Status, size: number, world: World): string => {
+  const model = flatten(crab(costume, WORLDS[world].art))
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 40 40" style="${STATE[status]}"${status === 'planned' ? ' opacity=".4"' : ''}>` +
     `<style>${STILL_CSS}</style><defs>${assets(model).defs}</defs><g transform="translate(20 27)">${model}</g></svg>`

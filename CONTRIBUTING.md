@@ -24,7 +24,8 @@ Where things are:
 | --- | --- |
 | `hooks/register.tsx` | Listens to the session and draws the panel |
 | `hooks/crew.ts` | The logic: progress, alerts, timeline, recap. No engine calls |
-| `hooks/scene.ts`, `cast.ts`, `voxel.ts` | The 3D stage and the costumes |
+| `hooks/scene.ts`, `voxel.ts` | The 3D stage and what it is built with |
+| `hooks/cast.ts`, `space.ts` | The two worlds: costumes, sets and sky |
 | `hooks/words.ts` | Every text, in each language |
 | `hooks/demo.ts` | The made-up job of `/studio demo` |
 
@@ -38,6 +39,16 @@ What a change should keep:
 - Nothing loops while nobody looks: one looping animation, however small, has the app paint the picture around it sixty times a second.
 
 A fix comes with a test that fails without it.
+
+## Making a world
+
+A world says how the eight roles look and what is around them. `hooks/space.ts` is a whole one, and the best place to start from:
+
+1. Copy it, and export an `Art` (what each role wears, and the island it stands on) and a `Sky` (what is behind and under the islands).
+2. Add its name to `World` in `types/index.d.ts` and to `tasteOf` in `crew.ts`, and list it in `WORLDS` in `scene.ts` and in the Look tab in `register.tsx`.
+3. Give it a name and the names of its roles in `words.ts`, in the three languages.
+
+Build with what `voxel.ts` offers (`solid`, `plane`, `board`, `disc`, `plate`, `gem`): the same shapes are then drawn with and without 3D. To make something move, give it a class the cast already has, such as `drift`, `blink`, `cog` or `flame`; those know how to rest. Keep each role's color, which is how people tell who is who. Add the world to the test "the fullest stage fits the image limit": the app takes pictures of up to 131,072 characters.
 
 ## Pull requests
 

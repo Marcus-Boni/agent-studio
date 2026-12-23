@@ -1,7 +1,7 @@
 // What the agents did, turned into what the studio shows. No engine calls here.
 
-import type { Act, Agent, AlertKind, Hub, Job, Step, Task, Why } from '../types'
-import { costumeOf } from './cast'
+import type { Act, Agent, AlertKind, Costume, Hub, Job, Step, Task, Taste, Why } from '../types'
+import { WARDROBE, costumeOf } from './cast'
 import { MAX_ISLANDS } from './scene'
 import type { Actor } from './scene'
 import { kilo, money, span, times } from './words'
@@ -236,7 +236,7 @@ export const isNews = (agents: readonly Agent[], alerts: readonly Alert[], hushe
 const norm = (title: string): string => title.trim().toLowerCase()
 
 /** Who is on stage: running agents first when there are too many, then the planned tasks nobody took yet. */
-export const castOf = (agents: readonly Agent[], flow: Flow | null, runs: readonly Run[], alerts: readonly Alert[], w: Words): Actor[] => {
+export const castOf = (agents: readonly Agent[], flow: Flow | null, runs: readonly Run[], alerts: readonly Alert[], w: Words, picks: Taste['costumes'] = {}): Actor[] => {
   const rank = (a: Agent): number => (a.status === 'running' ? Infinity : (a.endedAt ?? 0))
   const kept = new Set([...agents].sort((a, b) => (rank(b) > rank(a) ? 1 : -1)).slice(0, MAX_ISLANDS))
   const actors = agents
@@ -247,7 +247,7 @@ export const castOf = (agents: readonly Agent[], flow: Flow | null, runs: readon
       const progress = progressOf(a, runs)
       return {
         id: a.id,
-        costume: costumeOf(a.type, a.title),
+        costume: costumeOf(a.type, a.title, picks),
         title: a.title || w.agent,
         status: a.status,
         bornAt: a.startedAt,
@@ -262,7 +262,7 @@ export const castOf = (agents: readonly Agent[], flow: Flow | null, runs: readon
   return [
     ...actors,
     ...waiting.slice(0, MAX_ISLANDS - actors.length).map(
-      (task): Actor => ({ id: `plan:${task.title}`, costume: costumeOf(`savvy-${task.tier}`, task.title), title: task.title, status: 'planned', bornAt: 0 }),
+      (task): Actor => ({ id: `plan:${task.title}`, costume: costumeOf(`savvy-${task.tier}`, task.title, picks), title: task.title, status: 'planned', bornAt: 0 }),
     ),
   ]
 }
@@ -380,6 +380,13 @@ export const jobsOf = (v: unknown): Job[] =>
       ? [{ project: job.project, startedAt: job.startedAt, agents: agents.map((a): Agent => ({ ...newcomer(a.id as string, a.startedAt as number), ...a })) }]
       : []
   })
+
+/** What the person chose, as the disk has it: a world or a costume of another version is left out. */
+export const tasteOf = (v: unknown): Taste => {
+  const kept = isRecord(v) ? v : {}
+  const costumes = Object.entries(isRecord(kept.costumes) ? kept.costumes : {}).filter((entry): entry is [string, Costume] => WARDROBE.includes(entry[1] as Costume))
+  return { world: kept.world === 'space' ? 'space' : 'studio', motion: kept.motion === 'always' ? 'always' : 'auto', costumes: Object.fromEntries(costumes) }
+}
 
 const JOBS = 12
 /** The history with this job on top, in the place of what was kept of it when it seemed over. */
