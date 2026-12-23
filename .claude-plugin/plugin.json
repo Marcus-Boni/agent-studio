@@ -6,7 +6,7 @@
     "name": "Marcus Boni",
     "url": "https://github.com/Marcus-Boni"
   },
-  "homepage": "https://github.com/Marcus-Boni/agent-studio",
+  "homepage": "https://agent-studio-plugin.pages.dev",
   "repository": "https://github.com/Marcus-Boni/agent-studio",
   "types": "./types/index.d.ts",
   "keywords": [
