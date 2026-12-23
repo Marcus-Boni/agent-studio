@@ -621,7 +621,8 @@ test('the fullest stage fits the image limit', () => {
   const costumes: Costume[] = ['explorer', 'cook', 'detective', 'engineer', 'astronaut', 'pilot', 'dev']
   const actors = Array.from({ length: MAX_ISLANDS }, (_, i): Actor => ({
     id: `${i}`,
-    costume: costumes[i % 7] ?? 'dev',
+    // The mix is the person's to choose; the explorer's island is the heaviest.
+    costume: costumes[i] ?? 'explorer',
     title: '<Review & adjust "all">'.repeat(3),
     status: i % 7 === 5 ? 'done' : 'running',
     chip: { icon: i % 2 ? 'web' : 'alert', text: 'searching & editing one very long name.ts' },
@@ -728,8 +729,13 @@ test('the camera goes round again for each new job, and without a rest for who w
   expect(await is3D()).toBe(false)
   await finish($, 'a1')
   await finish($, 'a2')
+  // Nor is one called right after the others ended: agents called one by one would have it spin all day.
   await clock.advance(6000)
   await spawn($, 'Fix the tests')
+  expect(await is3D()).toBe(false)
+  await finish($, 'a3')
+  await clock.advance(200_000)
+  await spawn($, 'Write the docs')
   expect(await is3D()).toBe(true)
   await clock.advance(ORBIT_MS + 1000)
   expect(await is3D()).toBe(false)

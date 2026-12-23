@@ -36,7 +36,7 @@ What a change should keep:
 - **Nothing leaves the machine.** No network calls.
 - Every text in `words.ts` exists in the three languages.
 - Motion stops when the person asked for less motion.
-- Nothing loops while nobody looks: one looping animation, however small, has the app paint the picture around it sixty times a second.
+- Nothing loops while nobody looks, unless the person chose "Always" in the Look tab: one looping animation, however small, has the app paint the picture around it sixty times a second.
 
 A fix comes with a test that fails without it.
 

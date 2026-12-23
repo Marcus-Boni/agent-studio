@@ -311,7 +311,7 @@ const slices = (parts: readonly number[]): string[] => {
 // ---------------------------------------------------------------------------
 // Pictures.
 
-type Stage = { who: string; what: string; at: number; world: World; isAtWork: boolean; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; alt: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
+type Stage = { who: string; what: string; at: number; world: World; from: Camera; to: Camera; movedAt: number; spots: Map<string, Spot>; source: string; alt: string; light?: Light; chosen: string | undefined; openedAt: number; pickedAt: number; seenAt: number }
 /**
  * The last picture of each size. The app keeps an unchanged one playing, so a new
  * one is drawn at once when someone comes, goes, needs the person or is looked at,
@@ -326,15 +326,16 @@ const AWAY_MS = 8000
 type Look = { world: World; isAlways: boolean; w: number; tall: number; actors: Actor[]; maestro: { chip?: Actor['chip']; ratio: number }; isLive: boolean; target: string | undefined; chosen: string | undefined; isCalm: boolean; at: number; alt: string; sign?: Sign & { id: string } }
 /**
  * The picture, and where its camera is. Motion is dear, so it is for whoever looks: the camera goes
- * round once when the studio opens, changes worlds or gets to work, or without a rest for whoever
+ * round once when the studio opens, changes worlds or starts a job, or without a rest for whoever
  * chose that, and everyone moves for as long after an island is picked or pointed at.
  */
 const stage = ({ world, isAlways, w, tall, actors, maestro, isLive, target, chosen, isCalm, at, alt, sign }: Look): { source: string; alt: string; yaw: number } => {
   const last = stages.get(w)
-  const isAtWork = actors.some(a => a.status === 'running')
+  // Another job: islands, and none that was there before.
+  const isNewJob = last && actors.length > 0 && !actors.some(a => last.spots.has(a.id))
   const isShown = last && at - last.seenAt < AWAY_MS && last.world === world
   // A round under way is never cut short.
-  const isRoundDue = last && at - last.openedAt >= ORBIT_MS && (isAlways || (isAtWork && !last.isAtWork))
+  const isRoundDue = last && at - last.openedAt >= ORBIT_MS && (isAlways || isNewJob)
   const openedAt = isShown && !isRoundDue ? last.openedAt : at
   const light = last?.light?.id === sign?.id ? last?.light : { ...(sign && { id: sign.id }), at, from: posesAt(actors, last?.light, at) }
   const pickedAt = last?.chosen === chosen ? last?.pickedAt ?? at : at
@@ -360,7 +361,7 @@ const stage = ({ world, isAlways, w, tall, actors, maestro, isLive, target, chos
   const camera = isSame ? { from: last.from, to, movedAt: last.movedAt } : { from: last?.to ?? to, to, movedAt: at }
   const source = scene({ world, w, h: tall, at, actors, maestro, isLive, motion, openedAt, isCalm, camera, ...(last && !isSame && { was: last.spots }), ...(light && { light }), ...(sign && { sign }) })
   if (stages.size > 3) stages.clear()
-  stages.set(w, { who, what, at, world, isAtWork, ...camera, spots: placed, source, alt, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
+  stages.set(w, { who, what, at, world, ...camera, spots: placed, source, alt, ...(light && { light }), chosen, openedAt, pickedAt, seenAt: at })
   return { source, alt, yaw }
 }
 

@@ -117,9 +117,9 @@ The panel's **Look** tab has three choices:
 
 - **World.** *Studio* is the one you have seen so far. *Space* takes the whole crew up: the maestro captains a mothership, the detective is an astronomer, the cook grows a greenhouse, and the dev turns out to be an alien.
 - **Wardrobe.** Give any type of agent the costume you like. If the astronaut is your favorite, every `Explore` can be one. An agent's details have the same choice, under "Change costume".
-- **Motion.** *Automatic* sends the camera round when the studio opens and when a job starts, then rests. *Always* never stops while someone is at work, and takes most of a processor core to do it.
+- **Motion.** *Automatic* sends the camera round when the studio opens and when a job starts, then rests. *Always* never stops while someone is at work, and takes about a whole processor core to do it.
 
-What you choose is kept for every project, on your computer. A world is a single file: [here is how to make one](CONTRIBUTING.md#making-a-world).
+What you choose is kept for every project, on your computer. You can also [make a world of your own](CONTRIBUTING.md#making-a-world).
 
 ## Options
 
