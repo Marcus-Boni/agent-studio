@@ -637,25 +637,29 @@ test("another plugin's state is read only as far as it has the shape known here"
 
 test('the fullest stage fits the image limit', () => {
   const costumes: Costume[] = ['explorer', 'cook', 'detective', 'engineer', 'astronaut', 'pilot', 'dev']
-  const actors = Array.from({ length: MAX_ISLANDS }, (_, i): Actor => ({
+  const crew = (isDone: (i: number) => boolean) => Array.from({ length: MAX_ISLANDS }, (_, i): Actor => ({
     id: `${i}`,
     // The mix is the person's to choose; the explorer's island is the heaviest.
     costume: costumes[i] ?? 'explorer',
     title: '<Review & adjust "all">'.repeat(3),
-    status: i % 7 === 5 ? 'done' : 'running',
-    chip: { icon: i % 2 ? 'web' : 'alert', text: 'searching & editing one very long name.ts' },
+    status: isDone(i) ? 'done' : 'running',
+    chip: { icon: i % 2 ? 'web' : 'alert', text: 'running "a" "b" "c" "d" "e" "f"' },
     progress: 0.5,
-    parent: '0',
+    // Each called by the one before: the light runs along every cable to the last.
+    parent: `${i - 1}`,
     bornAt: T0 - 500,
-    ...(i % 7 === 5 && { endedAt: T0 - 500 }),
+    ...(isDone(i) && { endedAt: T0 - 500 }),
   }))
+  const actors = crew(i => i % 7 === 5)
+  // Everybody done at once, each under its confetti.
+  const party = crew(() => true)
   const { overview, spots } = layout(12, 900, 620)
   const was = new Map(actors.map((a, i) => [a.id, spots[(i + 5) % 12] ?? { x: 0, z: 0 }]))
   for (const world of ['studio', 'space'] as const) {
     const shot = { world, w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
-    const light = { id: '0', at: T0, from: posesAt(actors, { id: '1', at: 0, from: new Map() }, T0) }
+    const light = { id: '11', at: T0, from: posesAt(actors, { id: '5', at: 0, from: new Map() }, T0) }
     const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
-    for (const [motion, svg] of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [[motion, scene({ ...shot, motion })], [motion, scene({ ...shot, motion, light, sign })]] as const)) {
+    for (const [motion, svg] of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [actors, party].flatMap(actors => [[motion, scene({ ...shot, actors, motion })], [motion, scene({ ...shot, actors, motion, light, sign })]] as const))) {
       if (motion === 'far' || motion === 'still') expect(isCheap(svg)).toBe(true)
       expect(svg.length).toBeLessThan(131_072)
       // The picture is XML: one stray bracket in its style and the whole stage is gone.

@@ -9,7 +9,7 @@ import type { Act, World } from '../types'
 import { ACCENT, CAST_CSS, FLAT_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost } from './cast'
 import type { Art, Costume, Status } from './cast'
 import { SKY, SPACE } from './space'
-import { ENGINE_CSS, YAW, assets, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, xml } from './voxel'
+import { ENGINE_CSS, YAW, assets, board, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, xml } from './voxel'
 
 /** What is around the islands: `back` stays put on screen, `ground` lies under them around where the camera looks, or around the maestro. */
 export type Sky = { css: string; defs: string; back: (w: number, h: number) => string; ground: (camera: Spot, home: Spot) => string }
@@ -312,14 +312,15 @@ const BADGE = {
   failed: '<circle r="8.5" fill="#D9534A"/><path d="M-3-3l6 6M3-3l-6 6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
 }
 
-const confetti = (since: number): string =>
-  `<g class="burst" style="--age:${since}s">${Array.from({ length: 18 }, (_, i) => {
-    const angle = scatter(i, 1) * Math.PI * 2
-    const dx = Math.cos(angle) * (10 + scatter(i, 2) * 16)
-    const dy = -12 - scatter(i, 3) * 18
-    const color = ['#F5C542', '#5FBF8F', '#4C9BEA', '#D97757', '#9A8CF2'][i % 5]
-    return `<rect class="bit" width="1.8" height="1.1" fill="${color}" style="--dx:${num(dx)}px;--dy:${num(dy)}px"/>`
-  }).join('')}</g>`
+const BITS = Array.from({ length: 18 }, (_, i) => {
+  const angle = scatter(i, 1) * Math.PI * 2
+  const dx = Math.cos(angle) * (10 + scatter(i, 2) * 16)
+  const dy = -12 - scatter(i, 3) * 18
+  const color = ['#F5C542', '#5FBF8F', '#4C9BEA', '#D97757', '#9A8CF2'][i % 5]
+  return `<rect class="bit" width="1.8" height="1.1" fill="${color}" style="--dx:${num(dx)}px;--dy:${num(dy)}px"/>`
+}).join('')
+/** Everybody's is the same drawing, written once however many finish together; only its age is their own. */
+const confetti = (since: number): string => `<i style="--age:${since}s">${board(0, 22, 0, BITS)}</i>`
 
 const zoomTo = (c: Camera): string => `transform:scale(${String(Math.round(c.zoom * 1e4) / 1e4)}) translateY(${num(c.lift)}px)`
 const evenTo = (c: Camera): string => `transform:scale(${String(Math.round(1e4 / c.zoom) / 1e4)})`
@@ -473,7 +474,7 @@ export const scene = (shot: Shot): string => {
       a.status === 'running' ? group(0, 31, 0, gem(isAlert ? ALERT : accent))
       : a.status === 'planned' ? ''
       : liveBoard(0, 30, 0, `<g transform="scale(.62)">${BADGE[a.status]}</g>`)
-    const party = a.status === 'done' && a.endedAt !== undefined && shot.at - a.endedAt < 4000 ? liveBoard(0, 22, 0, confetti((shot.at - a.endedAt) / 1000)) : ''
+    const party = a.status === 'done' && a.endedAt !== undefined && shot.at - a.endedAt < 4000 ? confetti((shot.at - a.endedAt) / 1000) : ''
     const old = shot.was?.get(a.id) ?? spot
     const [dx, dy, dz] = along(old.x - spot.x, old.z - spot.z, isFlat)
     const glide = old.x === spot.x && old.z === spot.z ? '' : `--dx:${dx}px;--dy:${dy}px;--dz:${dz}px;${move('glide')}`

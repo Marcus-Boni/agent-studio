@@ -16,8 +16,9 @@ export const YAW = { min: 33, rest: 45, max: 57 }
 
 export const num = (v: number): string => String(Math.round(v * 100) / 100)
 
+/** For what stands between tags. An attribute would need its quotes escaped too. */
 export const xml = (s: string): string =>
-  s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
+  s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c)
 
 /** Fixed scatter, 0 to 1, so the same shot always draws the same picture. */
 export const scatter = (i: number, k: number): number => {
@@ -64,9 +65,14 @@ const pool = (prefix: string) => {
 const rules = pool('f')
 const drawings = pool('k')
 
+/** A place in the fewest letters: a full stage in 3D has close to 400, and a picture past the app's limit takes the whole pane with it. */
+const brief = (css: string): string =>
+  css.replace(/transform:translate3d\(([^,]+),([^,]+),([^)]+)\)(?: rotate([XY])\(90deg\))?/, (_, x: string, y: string, z: string, turn?: string) =>
+    `translate:${x} ${y} ${z}${turn ? `;rotate:${turn.toLowerCase()} 90deg` : ''}`)
+
 /** The rules and drawings `markup` names, and nothing else. */
 export const assets = (markup: string): { css: string; defs: string } => ({
-  css: rules.used(markup, /class="(f[0-9a-z]+)"/g).map(([name, body]) => `.${name}{${body}}`).join(''),
+  css: rules.used(markup, /class="(f[0-9a-z]+)"/g).map(([name, body]) => `.${name}{${brief(body)}}`).join(''),
   defs: drawings.used(markup, /"#(k[0-9a-z]+)"/g).map(([name, art]) => `<g id="${name}">${art}</g>`).join(''),
 })
 

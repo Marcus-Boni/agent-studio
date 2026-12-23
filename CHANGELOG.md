@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2 (2026-12-23)
+
+- Fixed: with 10 or more agents on stage, the whole panel could go blank for a while as the camera went round: when most of them finished within a few seconds or, in the Space world, while the pointer was on one that others had called. The picture passed the largest size the app takes
+
 ## 1.4.1 (2026-12-23)
 
 - Fixed: without 3D, agents still to come were solid gray blocks when two or more were waiting, or while everyone moved. They are dashed outlines again
