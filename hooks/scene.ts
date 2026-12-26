@@ -407,9 +407,24 @@ const MAX_PICTURE = 131_000
 // A browser does not tell a picture that less motion was asked for, so the caller does.
 const CALM = '*{animation:none!important}'
 
+/**
+ * An island depends on its costume and world alone, and building and flattening it was most of what a
+ * picture cost, so each form of it is made once. Flattening it again with the rest leaves it as it is.
+ */
+const models = new Map<string, string>()
+export const islandOf = (world: World, costume: Costume | 'ghost', form: '3d' | 'flat' | 'posed'): string => {
+  const key = `${world} ${costume} ${form}`
+  let drawn = models.get(key)
+  if (drawn !== undefined) return drawn
+  const built = costume === 'ghost' ? ghost() : diorama(costume, WORLDS[world].art)
+  drawn = form === '3d' ? built : flatten(form === 'posed' ? unpooled(built) : built)
+  models.set(key, drawn)
+  return drawn
+}
+
 export const scene = (shot: Shot): string => {
   const { w, h, camera, motion } = shot
-  const { art, sky } = WORLDS[shot.world]
+  const { sky } = WORLDS[shot.world]
   const isFlat = motion !== 'tour'
   const isMoving = motion === 'tour' || motion === 'near'
   const actors = shot.actors.slice(0, MAX_ISLANDS)
@@ -450,7 +465,7 @@ export const scene = (shot: Shot): string => {
     ))
   }
 
-  const model = (costume: Costume, isMoving: boolean): string => (motion === 'far' && isMoving ? unpooled(diorama(costume, art)) : diorama(costume, art))
+  const model = (costume: Costume | 'ghost', isMoving: boolean): string => islandOf(shot.world, costume, !isFlat ? '3d' : motion === 'far' && isMoving ? 'posed' : 'flat')
   const cables: string[] = []
   const wires = new Map<string, { d: string; accent: string }>()
   const pools: string[] = [`<circle class="pool" cx="${home.x}" cy="${home.z}" r="58" fill="url(#p-maestro)"/>`]
@@ -490,7 +505,7 @@ export const scene = (shot: Shot): string => {
       svg: group(
         spot.x, 0, spot.z,
         `<i class="rise" style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway w${i % 2}${isRunning ? ' on' : ''}" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${(i % 2) * 3}s)">` +
-          `${a.status === 'planned' ? ghost() : model(a.costume, isRunning)}${nameplate(a)}${above}${party}</i></i></i>`,
+          `${a.status === 'planned' ? model('ghost', false) : model(a.costume, isRunning)}${nameplate(a)}${above}${party}</i></i></i>`,
       ),
     })
     if (a.chip && isRunning) (isAlert ? urgent : labels).push({ id: a.id, svg: `<i class="lift">${liveBoard(spot.x, 38, spot.z, chip(isAlert ? ALERT : accent, a.chip, spot, camera.to, w))}</i>` })

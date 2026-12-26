@@ -208,6 +208,13 @@ const flatFace = (css: string): string => {
   if (round) return `<ellipse cx="${num(x)}" cy="${num(y + Number(w) * HALF / 2)}" rx="${Number(w) / 2}" ry="${Number(w) / 4}" fill="${fill}"/>`
   return `<path d="M${num(x)} ${num(y)}l${across.join(' ')} ${num(Number(h) * c)} ${num(Number(h) * d)} ${across.map(v => num(-Number(v))).join(' ')}z" fill="${fill}"/>`
 }
+// A face's name stands for its size, place and color, so its shape is worked out once.
+const shapes = new Map<string, string>()
+const shapeOf = (name: string): string => {
+  let shape = shapes.get(name)
+  if (shape === undefined) shapes.set(name, (shape = flatFace(rules.value(name))))
+  return shape
+}
 // Two sides of a gem that faces the viewer; mirrored, it has made half a turn.
 const jewel = (color: string): string =>
   `<g class="jewel">${[['-2.4 0L0-3', 0.4], ['2.4 0L0-3', -0.06], ['-2.4 0L0 3', -0.22], ['2.4 0L0 3', -0.34]].map(([d, k]) => `<path d="M${d}V1.1z" fill="${shade(color, Number(k))}"/>`).join('')}</g>`
@@ -217,7 +224,7 @@ export const flatten = (markup: string): string =>
   markup
     .replace(/<i class="gem" style="--g:([^"]+)">(?:<b [^>]*>)+<\/i>/g, (_, color: string) => jewel(color))
     .replace(/<b class="mote"[^>]*>/g, '')
-    .replace(/<b class="(f\w+)"\/>/g, (_, name: string) => flatFace(rules.value(name)))
+    .replace(/<b class="(f\w+)"\/>/g, (_, name: string) => shapeOf(name))
     .replace(/<i style="(transform:[^"]+)">/g, (_, css: string) => moved(css))
     // "float" and "facing" start like a pooled name too.
     .replace(/<i class="(f\w+)">/g, (tag, name: string) => (rules.value(name) ? moved(rules.value(name)) : tag))

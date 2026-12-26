@@ -3,11 +3,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
 import type { Agent, Task } from '../types'
-import { costumeOf } from './cast'
+import { STUDIO, costumeOf } from './cast'
 import type { Costume } from './cast'
 import { LOOP, QUIET_MS, alertsOf, barsOf, castOf, filed, flowOf, jobOf, jobsOf, newcomer, paced, planOf, recapOf, runsOf, starOf, stepOf, tasteOf, tell, touched, usual, working } from './crew'
 import { DEMO_MS, demo } from './demo'
-import { closeUp, hits, kinOf, layout, LIGHT_MS, MAX_ISLANDS, MIDDLE, posesAt, scene, treeOf } from './scene'
+import { closeUp, hits, islandOf, kinOf, layout, LIGHT_MS, MAX_ISLANDS, MIDDLE, posesAt, scene, treeOf } from './scene'
 import type { Hit } from './scene'
 import { ORBIT_MS, YAW, flatten, group, project, solid, yawAt } from './voxel'
 import type { Actor, Motion } from './scene'
@@ -567,6 +567,29 @@ test('the app takes a picture with other words for another one, and starts it ov
   // Neither falls behind what the agent does by more than a few seconds.
   expect(words.size).toBeGreaterThan(5)
   await ui.unmount()
+})
+
+test('an island is built once, however many pictures it is in', () => {
+  const { set } = STUDIO
+  let built = 0
+  STUDIO.set = (costume, accent) => (built++, set(costume, accent))
+  try {
+    const { overview } = layout(1, 400, 380)
+    const draw = (at: number, motion: Motion) =>
+      scene({ world: 'studio', w: 400, h: 380, at, actors: [{ id: 'a', costume: 'pilot', title: 'Fly', status: 'running', bornAt: 0 }], maestro: { ratio: 0 }, isLive: true, motion, openedAt: 0, isCalm: false, camera: { from: overview, to: overview, movedAt: 0 } })
+    for (const motion of ['tour', 'near', 'far'] as const) draw(1000, motion)
+    const first = built
+    for (const motion of ['tour', 'near', 'far', 'still'] as const) draw(2000, motion)
+    expect(built).toBe(first)
+  } finally {
+    STUDIO.set = set
+  }
+  // Kept flat, an island is flattened once more with the rest of the picture, which must leave it alone.
+  for (const world of ['studio', 'space'] as const) {
+    for (const costume of ['maestro', 'astronaut', 'explorer', 'dev', 'engineer', 'detective', 'cook', 'pilot', 'ghost'] as const) {
+      for (const form of ['flat', 'posed'] as const) expect(flatten(islandOf(world, costume, form))).toBe(islandOf(world, costume, form))
+    }
+  }
 })
 
 test('without 3D every face lands where the camera at rest sees it', () => {

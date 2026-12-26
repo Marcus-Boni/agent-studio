@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.4 (2026-12-25)
+
+- Lighter to redraw: each island is now built and flattened once and then reused, so a new picture of the stage is made about two to three times as fast. The pictures are the same, byte for byte
+
 ## 1.4.3 (2026-12-25)
 
 - Fixed: with the pointer off the stage the agents changed pose only once a second, and what they hold and work at (the baton, the magnifier, the gears, the steam) did not move at all. They now move the same wherever the pointer is, 20 times a second, for less than half of what full motion takes on a 60 Hz screen, and less still on a faster one
