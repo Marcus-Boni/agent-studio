@@ -327,7 +327,8 @@ type Look = { world: World; isAlways: boolean; w: number; tall: number; actors: 
 /**
  * The picture, and where its camera is. Motion is dear, so it is for whoever looks: the camera goes
  * round once when the studio opens, changes worlds or starts a job, or without a rest for whoever
- * chose that, and everyone moves for as long after an island is picked or pointed at.
+ * chose that, and everyone moves at the screen's own pace for as long after an island is picked or
+ * pointed at. The rest of the time they move in 20 poses a second.
  */
 const stage = ({ world, isAlways, w, tall, actors, maestro, isLive, target, chosen, isCalm, at, alt, sign }: Look): { source: string; alt: string; yaw: number } => {
   const last = stages.get(w)

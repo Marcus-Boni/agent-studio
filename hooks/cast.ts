@@ -91,7 +91,7 @@ const HATS: Record<Costume, Box[]> = {
 
 // All three moods are drawn; the island's state (STATE) says which one shows.
 const EYES =
-  plane('l', 0, 14.4, 5, `<g style="opacity:var(--on)"><g class="wink">${px(-6, 0, 2, 3, INK)}${px(4, 0, 2, 3, INK)}${px(-6, 0, 0.8, 0.8, '#fff')}${px(4, 0, 0.8, 0.8, '#fff')}</g></g>`) +
+  plane('l', 0, 14.4, 5, `<g style="opacity:var(--on)"><g class="wink"><path d="M-6 0h2v3h-2zM4 0h2v3h-2z" fill="${INK}"/><path d="M-6 0h.8v.8h-.8zM4 0h.8v.8h-.8z" fill="#ffffff"/></g></g>`) +
   plane('l', 0, 14, 5, `<g style="opacity:var(--ok)">${line('M-6.4 1.9l1.4-1.7 1.4 1.7M3.6 1.9l1.4-1.7 1.4 1.7', INK, 1)}</g><g style="opacity:var(--bad)">${line('M-6 0l2 2.2M-4 0l-2 2.2M4 0l2 2.2M6 0l-2 2.2', INK, 1)}</g>`)
 
 /** What an agent's state means to its model: `on` runs the motion, the rest pick the face. */
@@ -209,7 +209,7 @@ const SETS: Record<Costume, (accent: string) => Stand> = {
       shadow,
     front:
       solid([[11, 0, -7, 9, 9, 11, '#8B929C'], [12.5, 9, -5, 6, 1, 7, '#5E6570']]) +
-      plane('l', 15.5, 5, 4, `<circle r="3" fill="#5E6570"/><path class="cog" d="M-2 0l1-1.75h2L2 0 1 1.75h-2z" fill="${GOLD}"/>`) +
+      plane('l', 15.5, 5, 4, `<circle r="3" fill="#5E6570"/><path class="cog nut" d="M-2 0l1-1.75h2L2 0 1 1.75h-2z" fill="${GOLD}"/>`) +
       plane('l', 15.5, 5, 4.6, `<g class="torque"><path d="M-1.5-1.8q1.5-1.4 3 0l.2 2.2-.9.2v-1.3h-1.6v1.3l-.9-.2zM-.8.4h1.6L.7 9.4h-1.4z" fill="${STEEL}"/></g>`) +
       board(15.5, 5, 6, [0, 1, 2, 3, 4].map(i => `<rect class="spark k${i}" width="1" height="1" fill="#FFD75E"/>`).join('')),
   }),
@@ -246,7 +246,8 @@ const SETS: Record<Costume, (accent: string) => Stand> = {
       '<i class="float">' +
       solid([-14, -8.4, -2.8, 2.8, 8.4].map((x): Box => [x, 0, -12, 5.2, 2, 24, WOOD])) +
       solid([[-15, 2, -11, 1.4, 27, 1.4, '#6B4322'], [15, 2, -11, 1.4, 27, 1.4, '#6B4322'], [-16, 28, -11, 33.4, 1.4, 1.4, '#6B4322']]) +
-      plane('l', -13.4, 27.6, -9.4, `<path d="M0 0h28.2l-.8 9 .8 9.6q-14 2.6-28.2 0l.8-9.6z" fill="#EBD9AE"/><path d="M3 13q2-4 6-3t5-4 7-1q3 1 4 4" fill="none" stroke="#B9935A" stroke-width=".8"/><path d="M4 4l2.4-2.6L8.8 4l2-2 2 2z" fill="#B9935A"/>${line('M4 15q4-3 8-1.6t6-2.4 4-1.4', '#8A3B2B', 1, 'trail')}${line('M22 7.4l3 3.2M25 7.4l-3 3.2', '#D23B34', 1.3)}`) +
+      plane('l', -13.4, 27.6, -9.4, `<path d="M0 0h28.2l-.8 9 .8 9.6q-14 2.6-28.2 0l.8-9.6z" fill="#EBD9AE"/><path d="M3 13q2-4 6-3t5-4 7-1q3 1 4 4" fill="none" stroke="#B9935A" stroke-width=".8"/><path d="M4 4l2.4-2.6L8.8 4l2-2 2 2z" fill="#B9935A"/>${line('M22 7.4l3 3.2M25 7.4l-3 3.2', '#D23B34', 1.3)}`) +
+      plane('l', -13.4, 27.6, -9.35, line('M4 15q4-3 8-1.6t6-2.4 4-1.4', '#8A3B2B', 1, 'trail')) +
       plane('t', 0, 2.02, 0, '<ellipse class="shade" rx="11" ry="8" fill="#000" fill-opacity=".28"/>') +
       '</i>',
     front: `<i class="float">${solid([[11, 2, 6, 7, 3.4, 5, WOOD], [10.8, 5.4, 5.8, 7.4, 1.6, 5.4, '#A66E3F']])}${plane('l', 14.5, 5.8, 11.3, px(-0.8, -0.6, 1.6, 1.8, GOLD, 'blink'))}</i>`,
@@ -300,14 +301,14 @@ export const CAST_CSS = `.la{animation:step calc(var(--pace,.5s)*var(--on)) step
 .bd{transform:rotate(calc(var(--bad)*-7deg));animation:bob calc(.5s*var(--on)) ease-in-out infinite var(--now)}@keyframes bob{50%{transform:translateY(-.8px)}}
 .al{--up:0}.ar{transform:translateY(calc(var(--up,0)*-8px))}.ar{animation:arm calc(1s*var(--on)) ease-in-out infinite var(--now)}@keyframes arm{50%{transform:translateY(calc(var(--up,0)*-8px - 1.5px))}}
 .al{animation:arm calc(1s*var(--on)) ease-in-out infinite calc(var(--now) - .5s)}
-.wink{transform-box:fill-box;transform-origin:50% 60%}.wink{animation:wink calc(4s*var(--on)) linear infinite var(--now)}
+.wink{transform-box:fill-box;transform-origin:50% 60%}.wink{animation:wink calc(3s*var(--on)) linear infinite var(--now)}
 @keyframes wink{0%,93%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 .blink{animation:blink calc(1.5s*var(--on)) ease-in-out infinite var(--now)}.b1{animation-delay:calc(var(--now) - .5s)!important}.b2{animation-delay:calc(var(--now) - 1s)!important}
 @keyframes blink{50%{opacity:.15}}
 .c-astronaut{animation:hover calc(3s*var(--on)) ease-in-out infinite var(--now)}@keyframes hover{50%{transform:translateY(-3px)}}
 .c-astronaut{--pace:0s}.c-astronaut .bd{animation:none}
 .jet{opacity:var(--on);animation:jet calc(.25s*var(--on)) ease-in-out infinite var(--now)}@keyframes jet{50%{transform:scaleY(.7)}}
-.moon{animation:moon calc(4s*var(--on)) linear infinite var(--now)}@keyframes moon{to{transform:rotateY(-360deg)}}
+.moon{animation:moon calc(6s*var(--on)) linear infinite var(--now)}@keyframes moon{to{transform:rotateY(-360deg)}}
 .drift{animation:hover calc(6s*var(--on)) ease-in-out infinite var(--now)}
 .baton{animation:baton calc(1s*var(--on)) ease-in-out infinite var(--now)}@keyframes baton{0%,100%{transform:rotate(-22deg)}50%{transform:rotate(26deg)}}
 .sweep{animation:sweep calc(3s*var(--on)) ease-in-out infinite var(--now)}@keyframes sweep{25%{transform:translate(-3px,3px)}50%{transform:translate(-5px,0)}75%{transform:translate(-2px,-2px)}}
@@ -315,12 +316,12 @@ export const CAST_CSS = `.la{animation:step calc(var(--pace,.5s)*var(--on)) step
 @keyframes tread{0%,100%{opacity:0}15%,60%{opacity:.9}}
 .draw,.trail{stroke-dasharray:80}.draw{animation:draw calc(6s*var(--on)) ease-in-out infinite var(--now)}@keyframes draw{0%{stroke-dashoffset:80}50%,90%{stroke-dashoffset:0}100%{stroke-dashoffset:-80}}
 .trail{stroke-dasharray:1.8 1.6}.trail{animation:trail calc(1s*var(--on)) linear infinite var(--now)}@keyframes trail{to{stroke-dashoffset:-3.4}}
-.cog{animation:cog calc(4s*var(--on)) linear infinite var(--now)}.back{animation-duration:calc(2.5s*var(--on));animation-direction:reverse}@keyframes cog{to{transform:rotate(360deg)}}
+.cog{animation:cog calc(4s*var(--on)) linear infinite var(--now)}.nut{animation-duration:calc(6s*var(--on))}.back{animation-duration:calc(2s*var(--on));animation-direction:reverse}@keyframes cog{to{transform:rotate(360deg)}}
 .torque{animation:torque calc(1s*var(--on)) cubic-bezier(.6,0,.3,1) infinite var(--now)}.torque{transform:rotate(20deg)}@keyframes torque{0%,100%{transform:rotate(38deg)}50%{transform:rotate(-24deg)}}
 .spark{opacity:0;animation:spark calc(1s*var(--on)) ease-out infinite var(--now)}@keyframes spark{0%,45%{opacity:0;transform:none}50%{opacity:1}100%{opacity:0;transform:translate(var(--dx),var(--dy))}}
 .k0{--dx:9px;--dy:-9px}.k1{--dx:-7px;--dy:-11px}.k2{--dx:12px;--dy:-2px}.k3{--dx:3px;--dy:-14px}.k4{--dx:-10px;--dy:-3px}
-.toss{animation:toss calc(1.5s*var(--on)) cubic-bezier(.3,0,.7,1) infinite var(--now)}@keyframes toss{0%,30%,85%,100%{transform:none}55%{transform:translateY(-14px)}}
-.turn{animation:turn calc(1.5s*var(--on)) linear infinite var(--now)}@keyframes turn{0%,30%{transform:scaleY(1)}55%{transform:scaleY(-1)}85%,100%{transform:scaleY(1)}}
+.toss{animation:toss calc(1s*var(--on)) cubic-bezier(.3,0,.7,1) infinite var(--now)}@keyframes toss{0%,30%,85%,100%{transform:none}55%{transform:translateY(-14px)}}
+.turn{animation:turn calc(1s*var(--on)) linear infinite var(--now)}@keyframes turn{0%,30%{transform:scaleY(1)}55%{transform:scaleY(-1)}85%,100%{transform:scaleY(1)}}
 .flame{opacity:var(--on);animation:flame calc(.5s*var(--on)) ease-in-out infinite var(--now)}@keyframes flame{50%{transform:scale(.92,1.2)}}
 .glow{animation:glow calc(1.5s*var(--on)) ease-in-out infinite var(--now)}@keyframes glow{50%{opacity:.55}}
 .steam{opacity:0;animation:steam calc(3s*var(--on)) linear infinite var(--now)}.m1{animation-delay:calc(var(--now) - 1s)!important}.m2{animation-delay:calc(var(--now) - 2s)!important}@keyframes steam{0%{opacity:0;transform:none}30%{opacity:.5}100%{opacity:0;transform:translateY(-13px)}}
@@ -342,42 +343,123 @@ export const FLAT_CSS = '.ghost{fill:rgba(150,145,135,.07);stroke:rgba(150,145,1
 export const STILL_CSS =
   CAST_CSS.replace(/@keyframes [\w-]+\{(?:[^{}]*\{[^{}]*\})*\}/g, '').replace(/animation[\w-]*:[^;}]*;?/g, '').replace(/[^{}]+\{\s*\}/g, '').trim()
 
-export const POSE_MS = 1000
-const POSED: [string, (t: number) => string][] = [
-  ['.la', t => `transform:translateY(calc(var(--on)*${t % 2 ? -1.1 : 0}px))`],
-  ['.lb', t => `transform:translateY(calc(var(--on)*${t % 2 ? 0 : -1.1}px))`],
-  ['.bd', t => `transform:translateY(calc(var(--on)*${t % 2 ? -0.7 : 0}px)) rotate(calc(var(--bad)*-7deg))`],
-  ['.ar', t => `transform:translateY(calc(var(--up,0)*-7px - var(--on)*${t % 2 ? 1.4 : 0}px))`],
-  ['.al', t => `transform:translateY(calc(var(--on)*${t % 2 ? 0 : -1.4}px))`],
-  ['.c-astronaut,.float,.c-explorer,.drift', t => `transform:translateY(calc(var(--on)*${t % 2 ? -1.2 : 0}px))`],
-  ['.baton', t => `transform:rotate(calc(-14deg + var(--on)*${t % 2 ? 34 : 0}deg))`],
-  ['.torque', t => `transform:rotate(calc(-8deg + var(--on)*${t % 2 ? 34 : 0}deg))`],
-  ['.fence', t => `transform:rotate(calc(14deg + var(--on)*${t % 2 ? 22 : 0}deg))`],
-  ['.sweep', t => `transform:translate(calc(var(--on)*${t * -1.5}px),calc(var(--on)*${t % 2 ? 2 : 0}px))`],
-  ['.cog', t => `transform:rotate(calc(var(--on)*${t * 11.25}deg))`],
-  ['.back', t => `transform:rotate(calc(var(--on)*${t * -11.25}deg))`],
-  ['.wave', t => `transform:skewY(calc(var(--on)*${t % 2 ? 7 : 0}deg))`],
-  ['.toss', t => `transform:translateY(calc(var(--on)*${t % 2 ? -8 : 0}px))`],
-  ['.flame', t => `transform:scaleY(calc(1 + var(--on)*${t % 2 ? 0.2 : 0}))`],
-  ['.jet', t => `transform:scaleY(calc(1 - var(--on)*${t % 2 ? 0.25 : 0}))`],
-  ['.road', t => `stroke-dashoffset:calc(var(--on)*${t * 3})`],
-  ['.sea', t => `transform:translateX(calc(var(--on)*${t % 2 ? 1.4 : 0}px))`],
-  ['.rush', t => `opacity:calc(var(--on)*.7);transform:translateY(${t * -2.5}px)`],
-  ['.steam', t => `opacity:calc(var(--on)*.4);transform:translateY(${t * -2}px)`],
-  ['.spark', t => `opacity:calc(var(--on)*${t % 2});transform:translate(calc(var(--dx)*.6),calc(var(--dy)*.6))`],
-  ['.blink', t => `opacity:calc(1 - var(--on)*${t % 2 ? 0.75 : 0})`],
-  ['.b1', t => `opacity:calc(1 - var(--on)*${t % 2 ? 0 : 0.75})`],
-  ['.jewel', t => `transform:scaleX(${t % 2 ? -1 : 1})`],
-  ['.chip', t => `transform:translateY(${t % 2 ? -1.5 : 0}px)`],
-  ['.think', t => `opacity:${t % 2 ? 0.4 : 1}`],
-  ['.flow', t => `stroke-dashoffset:${t * -3.5}`],
-  ['.comet', t => `stroke-dashoffset:${7 - t * 25}`],
+/** How far a loop that swings there and back, eased, is on its way there. */
+const swing = (t: number): number => (1 - Math.cos(t * 2 * Math.PI)) / 2
+const eased = (t: number): number => swing(Math.min(1, Math.max(0, t)) / 2)
+/** Between keyframes `[when, value]`, eased from each to the next. */
+const path = (t: number, ...stops: [number, number][]): number => {
+  const next = Math.max(1, stops.findIndex(([when]) => when > t))
+  const [[a, from], [b, to]] = [stops[next - 1] ?? [0, 0], stops[next] ?? [1, 0]]
+  return from + (to - from) * eased((t - a) / (b - a))
+}
+const n1 = (v: number): string => String(Math.round(v * 10) / 10).replace(/^(-?)0\./, '$1.')
+const n2 = (v: number): string => String(Math.round(v * 100) / 100).replace(/^(-?)0\./, '$1.')
+const up = (v: number): string => (n1(v) === '0' ? '' : `translate:0 ${n1(-v)}px`)
+const faded = (v: number): string => `opacity:${n2(v)}`
+
+/** What turns the poses: `q` what is quick, `z` what is slow, `h` what hardly moves. A tick of a slow one falls on one of the quick one, so they are one painting. */
+export const CLOCKS = { q: { poses: 20, ms: 50 }, z: { poses: 60, ms: 100 }, h: { poses: 30, ms: 200 } } as const
+type Loop = [who: string, clock: keyof typeof CLOCKS, poses: number, how: (t: number) => string]
+
+/** CAST_CSS as poses: `poses` ticks of its clock make one loop, and `t` is how far along it is, 0 to 1. Later ones win. */
+const HERS: Loop[] = [
+  ['.la', 'q', 10, t => up(t < 0.5 ? 0 : 1.3)],
+  ['.lb', 'q', 10, t => up(t < 0.5 ? 1.3 : 0)],
+  ['.bd', 'q', 10, t => up(0.8 * swing(t))],
+  ['.c-pilot .la', 'q', 5, t => `translate:0 ${t < 0.5 ? 0 : -1.3}px`],
+  ['.c-pilot .lb', 'q', 5, t => `translate:0 ${t < 0.5 ? -1.3 : 0}px`],
+  ['.wave', 'q', 10, t => `transform:skewY(${n1(9 * swing(t))}deg) scaleX(${n2(1 - 0.1 * swing(t))})`],
+  ['.flame', 'q', 10, t => `scale:${n2(1 - 0.08 * swing(t))} ${n2(1 + 0.2 * swing(t))}`],
+  ['.jet', 'q', 5, t => `scale:1 ${n2(1 - 0.3 * swing(t))}`],
+  ['.road', 'q', 10, t => `stroke-dashoffset:${n1(12 * t)}`],
+  ['.rush', 'q', 10, t => `${faded(t < 0.4 ? 0.9 * t / 0.4 : 0.9 * (1 - t) / 0.6)};translate:0 ${n1(4 - 13 * t)}px`],
+  ['.ar', 'q', 20, t => up(1.5 * swing(t))],
+  ['.al', 'q', 20, t => up(1.5 * swing(t + 0.5))],
+  ['.baton', 'q', 20, t => `rotate:${n1(-22 + 48 * swing(t))}deg`],
+  // These two lean even at rest: their pose is on top of that.
+  ['.torque', 'q', 20, t => `rotate:${n1(18 - 62 * swing(t))}deg`],
+  ['.fence', 'q', 20, t => `rotate:${n1(-10 + 36 * swing(t))}deg`],
+  ['.trail', 'q', 20, t => `stroke-dashoffset:${n1(-3.4 * t)}`],
+  ['.cog', 'q', 20, t => `rotate:${n1(90 * t)}deg`],
+  ['.back', 'q', 20, t => `rotate:${n1(-180 * t)}deg`],
+  ['.nut', 'q', 20, t => `rotate:${n1(60 * t)}deg`],
+  ['.toss', 'q', 20, t => up(path(t, [0, 0], [0.3, 0], [0.55, 14], [0.85, 0], [1, 0]))],
+  ['.turn', 'q', 20, t => `scale:1 ${n2(path(t, [0, 1], [0.3, 1], [0.55, -1], [0.85, 1], [1, 1]))}`],
+  ['.spark', 'q', 20, t => (t < 0.5 ? '' : ((u: number) => `${faded(1 - u)};translate:calc(var(--dx)*${n2(u)}) calc(var(--dy)*${n2(u)})`)(1 - (2 - 2 * t) ** 2))],
+  ['.blink', 'z', 15, t => faded(1 - 0.85 * swing(t))],
+  ['.b1', 'z', 15, t => faded(1 - 0.85 * swing(t + 1 / 3))],
+  ['.b2', 'z', 15, t => faded(1 - 0.85 * swing(t + 2 / 3))],
+  ['.glow', 'z', 15, t => faded(1 - 0.45 * swing(t))],
+  ['.c-astronaut', 'z', 30, t => up(3 * swing(t))],
+  ['.float,.c-explorer', 'h', 15, t => up(1.4 * swing(t))],
+  ['.sea', 'h', 15, t => `translate:${n1(2 * swing(t))}px ${n1(swing(t))}px`],
+  ['.sweep', 'z', 30, t => `translate:${n1(path(t, [0, 0], [0.25, -3], [0.5, -5], [0.75, -2], [1, 0]))}px ${n1(path(t, [0, 0], [0.25, 3], [0.5, 0], [0.75, -2], [1, 0]))}px`],
+  ['.wink', 'z', 30, t => (t > 0.95 ? 'scale:1 .1' : '')],
+  ...[0, 26, 22, 18, 14].map((late, i): Loop => [`.s${i}`, 'z', 30, at => {
+    const t = (at + late / 30) % 1
+    return t >= 0.15 && t < 0.6 ? '' : faded(t < 0.15 ? 6 * t : 2.25 * (1 - t))
+  }]),
+  // Three alike, a third of their way apart: after a second each is where the next one was.
+  ...[0, 1, 2].map((i): Loop => [`.m${i}`, 'z', 10, at => {
+    const t = (at + i) / 3
+    return `${faded(t < 0.3 ? t / 0.6 : (1 - t) / 1.4)};translate:0 ${n1(-13 * t)}px`
+  }]),
+  ['.drift', 'h', 30, t => up(3 * swing(t))],
+  // Half its way round is behind the island, and seen from the front it is only narrower there.
+  ['.moon', 'z', 60, t => `scale:${n2(Math.cos(t * 2 * Math.PI))} 1`],
+  ['.draw', 'z', 60, t => (t >= 0.5 && t <= 0.9 ? '' : `stroke-dashoffset:${n1(path(t, [0, 80], [0.5, 0], [0.9, 0], [1, -80]))}`)],
+  ...[0, 1, 2, 3, 4, 5, 6].map((i): Loop => [`.y${i}`, 'z', 60, at => {
+    const t = (at - i / 12 + 1) % 1
+    return t < 0.1 ? `scale:${n2(t * 10)} 1` : t > 0.92 ? `scale:${n2((1 - t) / 0.08)} 1` : ''
+  }]),
 ]
+/** What moves whether or not an island is at work: the stage itself, and what stands over it. */
+const EVERYBODYS: Loop[] = [
+  ['.flow', 'q', 20, t => `stroke-dashoffset:${n1(-14 * t)}`],
+  ['.comet', 'q', 20, t => `stroke-dashoffset:${n1(7 - 100 * t)}`],
+  ['.chip', 'h', 15, t => up(3 * swing(t))],
+  ['.hot', 'q', 20, t => `translate:0 ${n1(-3 * swing(t))}px`],
+  ['.think', 'z', 15, t => faded(1 - 0.85 * swing(t))],
+  ['.jewel', 'z', 15, t => `scale:${n2(1 - 2 * swing(t))} 1`],
+  ['.pool', 'h', 15, t => faded(1 - 0.45 * swing(t))],
+  ['.halo', 'z', 20, t => `${faded(0.8 * (1 - t))};scale:${n2(1 + 0.55 * t)}`],
+  ['.w0', 'h', 30, t => up(1.8 * swing(t))],
+  ['.w1', 'h', 30, t => up(1.8 * swing(t + 0.5))],
+  // As with the steam.
+  ...[0, 1, 2].map((i): Loop => [`.r${i}`, 'z', 20, at => {
+    const t = (at + i) / 3
+    return `${faded(t < 0.15 ? t / 0.3 : (1 - t) / 1.7)};transform:scale(${n1(28 + 202 * t)})`
+  }]),
+]
+
+const POSES = ([[HERS, 'hers'], [EVERYBODYS, 'all']] as const).flatMap(([list, whose]) => list.map(([who, clock, count, how]) => ({
+  clock,
+  whose,
+  needs: who.split(',').map(one => one.slice(1).split(' ')[0] ?? ''),
+  rules: Array.from({ length: count }, (_, i): [when: string, rule: string] => {
+    const css = how(i / count)
+    return [Array.from({ length: CLOCKS[clock].poses / count }, (_, turn) => `.${clock}${i + turn * count}`).join(','), css && `${who}{${css}}`]
+  }).filter(([, rule]) => rule),
+})))
+
 /**
- * The cast from afar: four poses, changed all at once, in place of loops. A loop has the app paint
- * the whole picture sixty times a second; this, once. Each pose names what it moves: one variable
- * that everybody inherits would have the browser look at every shape again.
+ * The loops of whatever `world` holds, as poses changed all at once. The browser paints the whole
+ * picture for each change, so a loop costs as many paintings as the screen has frames, up to 165 a
+ * second, and these cost 20. A paused loop moved by hand is no way out: it still wakes on every frame.
+ * `isBrief` leaves out what is slow, for a stage so full that its picture would be past the app's limit.
+ * Each pose names what it moves: one variable that everybody inherits would have every shape looked at again.
  */
-export const POSES_CSS =
-  [0, 1, 2, 3].map(t => POSED.map(([who, how]) => `${who.split(',').map(one => `.p${t} ${one}`).join(',')}{${how(t)}}`).join('')).join('') +
-  '.c-astronaut .la.la,.c-astronaut .lb.lb{transform:none}'
+export const posesCss = (world: string, isBrief = false): string => {
+  const here = new Set([...world.matchAll(/class="([^"]+)"/g)].flatMap(found => (found[1] ?? '').split(' ')))
+  const poses = new Map<string, { hers: string; all: string }>()
+  for (const { clock, whose, needs, rules } of POSES) {
+    if ((isBrief && clock !== 'q') || !needs.some(one => here.has(one))) continue
+    for (const [when, rule] of rules) {
+      const pose = poses.get(when) ?? { hers: '', all: '' }
+      pose[whose] += rule
+      poses.set(when, pose)
+    }
+  }
+  // The quick ones last: an alert's bob is over its chip's own.
+  return [...poses].sort(([a], [b]) => Number(a.startsWith('.q')) - Number(b.startsWith('.q'))).map(([when, { hers, all }]) => `${when}{${hers && `.on{${hers}}`}${all}}`).join('') + '.c-astronaut :is(.la,.lb,.bd){translate:none!important}'
+}

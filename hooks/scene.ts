@@ -2,14 +2,15 @@
 // labels that float over them. `scene` is pure: same shot in, same SVG out.
 //
 // What the picture costs is up to its Motion. The app paints all of it for every
-// frame, so a stage in full motion takes a processor core and one that changes
-// pose once a second takes next to nothing.
+// frame, and a loop makes a frame each time the screen has room for one, up to 165
+// a second. So full motion is for whoever looks; the rest of the time the same
+// loops go in poses, 20 a second.
 
 import type { Act, World } from '../types'
-import { ACCENT, CAST_CSS, FLAT_CSS, POSES_CSS, POSE_MS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost } from './cast'
+import { ACCENT, CAST_CSS, FLAT_CSS, CLOCKS, STATE, STILL_CSS, STUDIO, crab, diorama, ghost, posesCss } from './cast'
 import type { Art, Costume, Status } from './cast'
 import { SKY, SPACE } from './space'
-import { ENGINE_CSS, YAW, assets, board, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, xml } from './voxel'
+import { ENGINE_CSS, YAW, assets, board, flatten, gem, group, liveBoard, livePlane, num, pooled, project, scatter, shade, unpooled, xml } from './voxel'
 
 /** What is around the islands: `back` stays put on screen, `ground` lies under them around where the camera looks, or around the maestro. */
 export type Sky = { css: string; defs: string; back: (w: number, h: number) => string; ground: (camera: Spot, home: Spot) => string }
@@ -49,7 +50,7 @@ export type Camera = { x: number; z: number; lift: number; zoom: number }
 
 /**
  * `tour`: the camera looks around in 3D and everyone moves. `near`: everyone moves, the camera
- * rests. `far`: they change pose once a second. `still`: nothing moves but what comes and goes.
+ * rests. `far`: they move as much, in 20 poses a second. `still`: nothing moves but what comes and goes.
  */
 export type Motion = 'tour' | 'near' | 'far' | 'still'
 
@@ -361,8 +362,8 @@ const LIGHT_CSS = `
 .lamp{--k:var(--k1,0);opacity:var(--o1);animation:lamp ${LIGHT_MS}ms cubic-bezier(.33,1,.68,1) var(--since) both}@keyframes lamp{from{--k:var(--k0,0);opacity:var(--o0)}}
 .rim{--c:color-mix(in srgb,var(--a) calc(var(--k)*100%),transparent);filter:drop-shadow(0 0 1.1px var(--c)) drop-shadow(0 0 1.1px var(--c)) drop-shadow(0 0 8px var(--c))}
 .rise{transform:translateY(calc(var(--k)*-7px)) scale3d(calc(1 + var(--k)*.06),calc(1 + var(--k)*.06),calc(1 + var(--k)*.06))}.lift{transform:translateY(calc(var(--k)*-9px))}
-.live .comet{animation:comet 1.5s linear infinite var(--now)}@keyframes comet{from{stroke-dashoffset:7}to{stroke-dashoffset:-93}}
-.halo{opacity:0}.live .halo{animation:halo 2.4s ease-out infinite}@keyframes halo{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(1.55)}}
+.live .comet{animation:comet 1s linear infinite var(--now)}@keyframes comet{from{stroke-dashoffset:7}to{stroke-dashoffset:-93}}
+.halo{opacity:0}.live .halo{animation:halo 2s linear infinite var(--now)}@keyframes halo{from{opacity:.8;transform:scale(1)}to{opacity:0;transform:scale(1.55)}}
 .sign{animation:sign ${LIGHT_MS}ms cubic-bezier(.33,1,.68,1) var(--since) both}@keyframes sign{from{opacity:0;transform:translateY(8px)}}`
 
 /** The chain of who called whom, along the foot of the picture, and what a press does. */
@@ -393,12 +394,15 @@ const signpost = (sign: Sign, w: number, h: number): string => {
 /** A sheet without its loops, and what comes and goes still in it. */
 const settled = (css: string): string => css.replace(/\.live [^{}]+\{[^{}]*\}/g, '')
 
-/** Turns the poses. A <set> sleeps until its time comes; anything animated by CSS has the browser look at it on every frame. */
-const posed = (world: string, at: number): string => {
-  const first = Math.floor(at / POSE_MS) % 4
-  const turns = [0, 1, 2, 3].map(i => `<set id="t${i}" attributeName="class" to="p${(first + i) % 4}" begin="${i ? `t${i - 1}.end` : '0s;t3.end'}" dur="${POSE_MS}ms"/>`)
-  return `<g class="p${first}">${turns.join('')}${world}</g>`
-}
+/** Turns the poses: the class steps through them, and between two steps the picture sleeps. */
+const posed = (world: string, at: number): string =>
+  Object.entries(CLOCKS).reduce((inner, [name, { poses, ms }]) => {
+    const names = Array.from({ length: poses }, (_, i) => `${name}${(Math.floor(at / ms) + i) % poses}`)
+    return `<g class="${names[0]}"><animate attributeName="class" calcMode="discrete" values="${names.join(';')}" dur="${poses * ms}ms" repeatCount="indefinite"/>${inner}</g>`
+  }, world)
+
+// The app refuses a picture of 131,072 characters, and the whole pane with it.
+const MAX_PICTURE = 131_000
 
 // A browser does not tell a picture that less motion was asked for, so the caller does.
 const CALM = '*{animation:none!important}'
@@ -446,6 +450,7 @@ export const scene = (shot: Shot): string => {
     ))
   }
 
+  const model = (costume: Costume, isMoving: boolean): string => (motion === 'far' && isMoving ? unpooled(diorama(costume, art)) : diorama(costume, art))
   const cables: string[] = []
   const wires = new Map<string, { d: string; accent: string }>()
   const pools: string[] = [`<circle class="pool" cx="${home.x}" cy="${home.z}" r="58" fill="url(#p-maestro)"/>`]
@@ -484,8 +489,8 @@ export const scene = (shot: Shot): string => {
       color: accent,
       svg: group(
         spot.x, 0, spot.z,
-        `<i class="rise" style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${num(i * 1.3)}s)">` +
-          `${a.status === 'planned' ? ghost() : diorama(a.costume, art)}${nameplate(a)}${above}${party}</i></i></i>`,
+        `<i class="rise" style="${glide}"><i class="in" style="animation-delay:-${seconds(born)}s"><i class="sway w${i % 2}${isRunning ? ' on' : ''}" style="${STATE[a.status]}${isAlert ? ';--up:1' : ''};animation-delay:calc(var(--now) - ${(i % 2) * 3}s)">` +
+          `${a.status === 'planned' ? ghost() : model(a.costume, isRunning)}${nameplate(a)}${above}${party}</i></i></i>`,
       ),
     })
     if (a.chip && isRunning) (isAlert ? urgent : labels).push({ id: a.id, svg: `<i class="lift">${liveBoard(spot.x, 38, spot.z, chip(isAlert ? ALERT : accent, a.chip, spot, camera.to, w))}</i>` })
@@ -497,7 +502,7 @@ export const scene = (shot: Shot): string => {
     id: HUB,
     depth: home.x + home.z,
     color: ACCENT.maestro,
-    svg: group(home.x, 0, home.z, `<i class="rise"><i class="sway" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${diorama('maestro', art)}</i></i>`),
+    svg: group(home.x, 0, home.z, `<i class="rise"><i class="sway w0${shot.isLive ? ' on' : ''}" style="${STATE[shot.isLive ? 'running' : 'done']}${isAsked ? ';--up:1' : ''};--done:${num(shot.maestro.ratio * 100)};animation-delay:var(--now)">${model('maestro', shot.isLive)}</i></i>`),
   })
   islands.sort((a, b) => a.depth - b.depth)
 
@@ -506,7 +511,7 @@ export const scene = (shot: Shot): string => {
   ).join('')
 
   const ripples = [0, 2, 4]
-    .map(s => `<g transform="translate(${num(home.x)} ${num(home.z)})"><circle class="ripple" r="1" fill="none" stroke="${ACCENT.maestro}" stroke-width="1.2" vector-effect="non-scaling-stroke" style="animation-delay:calc(var(--now) - ${s}s)"/></g>`)
+    .map((s, i) => `<g transform="translate(${num(home.x)} ${num(home.z)})"><circle class="ripple r${i}" r="1" fill="none" stroke="${ACCENT.maestro}" stroke-width="1.2" vector-effect="non-scaling-stroke" style="animation-delay:calc(var(--now) - ${s}s)"/></g>`)
     .join('')
   const glow = [...used].map(c => `<radialGradient id="p-${c}"><stop stop-color="${ACCENT[c]}" stop-opacity=".42"/><stop offset=".5" stop-color="${ACCENT[c]}" stop-opacity=".12"/><stop offset="1" stop-color="${ACCENT[c]}" stop-opacity="0"/></radialGradient>`).join('')
   const ground = `${sky.ground(camera.to, home)}${ripples}${pools.join('')}<g fill="none" stroke-linejoin="round" stroke-linecap="round">${cables.join('')}</g>`
@@ -532,20 +537,24 @@ export const scene = (shot: Shot): string => {
       ).join('') +
       shotFrom(motes)
     : shotFrom(livePlane('t', 0, -26, 0, ground) + islands.map(one => one.svg).join('') + motes + floats.map(one => one.svg).join(''))
-  const world = isFlat ? pooled(plain) : plain
+  // Without loops there is nothing to delay.
+  const world = isMoving ? (isFlat ? pooled(plain) : plain) : pooled(plain).replace(/;?animation-delay:(?:calc\(var\(--now\) - [\d.]+s\)|var\(--now\))/g, '')
   const { css, defs } = assets(world)
   const moves = STAGE_CSS + sky.css + (light ? LIGHT_CSS : '')
-  const sheet = isMoving ? moves + CAST_CSS : settled(moves) + STILL_CSS + (motion === 'far' ? POSES_CSS : '')
+  const sheet = isMoving ? moves + CAST_CSS : settled(moves) + STILL_CSS
 
-  return (
+  const picture = (poses: string): string => (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="${isMoving ? 'live' : 'still'}" style="--now:-${seconds(shot.at % 3_600_000)}s;--tour:-${seconds(Math.max(0, shot.at - shot.openedAt))}s;--since:-${seconds(light ? Math.max(0, shot.at - light.at) : 0)}s">` +
-    `<style>${isFlat ? FLAT_CSS : ENGINE_CSS}${sheet}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
+    `<style>${isFlat ? FLAT_CSS : ENGINE_CSS}${sheet}${poses}${css}${shot.isCalm ? CALM : ''}.ring{stroke-dasharray:var(--done,0) 100}` +
     `.zoom{left:${w / 2}px;top:${h / 2}px;${zoomTo(camera.to)};${move('zoom')}}.pan{${panTo(camera.to, isFlat)};${move('pan')}}.even{${evenTo(camera.to)};${move('even')}}@keyframes zoom{from{${zoomTo(camera.from)}}}@keyframes pan{from{${panTo(camera.from, isFlat)}}}@keyframes even{from{${evenTo(camera.from)}}}</style>` +
     `<defs>${defs}${glow}<radialGradient id="sky" cy=".42" r=".8"><stop stop-color="var(--sky)"/><stop offset="1" stop-color="var(--deep)"/></radialGradient>` +
     `<radialGradient id="shade"><stop stop-color="#000" stop-opacity=".34"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>` +
     `${sky.defs}<clipPath id="card"><rect width="${w}" height="${h}" rx="14"/></clipPath></defs>` +
     `<g clip-path="url(#card)"><rect width="${w}" height="${h}" fill="url(#sky)"/>${motion === 'far' ? posed(sky.back(w, h) + world, shot.at) : isFlat ? sky.back(w, h) + world : `${sky.back(w, h)}<foreignObject width="${w}" height="${h}"><div xmlns="http://www.w3.org/1999/xhtml">${world}</div></foreignObject>`}${shot.sign && light?.id !== undefined ? signpost(shot.sign, w, h) : ''}</g></svg>`
   )
+  if (motion !== 'far') return picture('')
+  const whole = picture(posesCss(sky.back(w, h) + world))
+  return whole.length < MAX_PICTURE ? whole : picture(posesCss(sky.back(w, h) + world, true))
 }
 
 /** A crab alone, for its row in the list. It stands still: seven that moved cost most of a processor core. */

@@ -483,10 +483,10 @@ test('the command opens the pane, and with "demo" fills it to an empty stage aga
   await ui.unmount()
 })
 
-// Whatever has no end, or is 3D, has the app paint the whole picture sixty times a second.
-const isCheap = (svg: string): boolean => !/foreignObject|infinite|perspective|preserve-3d|<mask|<animate/.test(svg)
+// Whatever has no end, or is 3D, has the app paint the whole picture for every frame of the screen. Steps of a class do not.
+const isCheap = (svg: string): boolean => !/foreignObject|infinite|perspective|preserve-3d|<mask|<animate(?! attributeName="class" calcMode="discrete")/.test(svg)
 
-test('the stage moves for whoever looks, and costs next to nothing the rest of the time', async ($, on) => {
+test('the stage moves for whoever looks, and goes in poses the rest of the time', async ($, on) => {
   const { clock } = engine(on)
   await spawn($, 'Map payments')
   await spawn($, 'Map refunds')
@@ -506,7 +506,7 @@ test('the stage moves for whoever looks, and costs next to nothing the rest of t
   // From then on one picture in poses, however long it is left open.
   const rest = await pictures(40)
   expect(rest.map(isCheap)).toEqual([true])
-  expect(rest[0]).toContain('<set ')
+  expect(rest[0]).toContain('<animate ')
   // An island pointed at moves, for a while: a pointer left lying there watches nothing.
   await point(ui, 'enter', 'a1')
   expect(await stageOf(ui)).toContain('class="live"')
@@ -526,11 +526,11 @@ test('the stage moves for whoever looks, and costs next to nothing the rest of t
   await finish($, 'a2')
   await clock.advance(6000)
   expect(isCheap(await stageOf(ui))).toBe(true)
-  expect(await stageOf(ui)).not.toContain('<set ')
+  expect(await stageOf(ui)).not.toContain('<animate ')
   // The small ones stand still whatever happens.
   const small = (await ui.findAll({ type: 'Svg' })).map(svg => String(svg.props.source)).filter(svg => !svg.includes('id="sky"'))
   expect(small.length).toBeGreaterThan(0)
-  for (const svg of small) expect(/animation|<set|foreignObject/.test(svg)).toBe(false)
+  for (const svg of small) expect(/animation|<animate|foreignObject/.test(svg)).toBe(false)
   await ui.unmount()
 })
 
@@ -635,7 +635,27 @@ test("another plugin's state is read only as far as it has the shape known here"
   expect(runsOf({})).toEqual([])
 })
 
-test('the fullest stage fits the image limit', () => {
+test('away from the pointer everything that moves still does, 20 times a second', () => {
+  const costumes: Costume[] = ['explorer', 'cook', 'detective', 'engineer', 'astronaut', 'pilot', 'dev']
+  const actors = costumes.map((costume, i): Actor => ({ id: `${i}`, costume, title: costume, status: 'running', bornAt: 0, chip: { icon: i ? 'think' : 'alert', text: 'x' } }))
+  const { overview } = layout(actors.length, 900, 620)
+  for (const world of ['studio', 'space'] as const) {
+    const shot = { world, w: 900, h: 620, at: T0, actors, maestro: { ratio: 0.5 }, isLive: true, openedAt: 0, isCalm: false, camera: { from: overview, to: overview, movedAt: 0 }, light: { id: '1', at: T0, from: new Map() } }
+    const [near, far] = [scene({ ...shot, motion: 'near' }), scene({ ...shot, motion: 'far' })]
+    const drawn = new Set([...far.matchAll(/class="([^"]+)"/g)].flatMap(found => (found[1] ?? '').split(' ')))
+    // `deep` only goes with the camera, and `sway` and `ripple` have their poses by turn.
+    const loops = [...near.matchAll(/([^{}]+)\{[^{}]*infinite/g)].flatMap(found => (found[1] ?? '').split(',')).map(who => who.trim().split('.').pop() ?? '')
+      .filter(who => drawn.has(who)).map(who => ({ sway: 'w1', ripple: 'r1', type: 'y1', step: 's1', steam: 'm1' })[who] ?? who)
+    expect(loops.length).toBeGreaterThan(20)
+    expect(loops.filter(who => !new RegExp(`\\.${who}\\{(translate|scale|rotate|transform|opacity|stroke)`).test(far) && !new RegExp(`\\.${who}[,{]`).test(far.slice(far.indexOf('.q0'))))).toEqual([])
+    // A pose does not reach into a copy made by <use>: what moves is written in place.
+    expect(far.slice(far.indexOf('<defs>'), far.indexOf('</defs>'))).not.toMatch(/class="(?!shade|ring)/)
+    const clocks = [...far.matchAll(/values="([^"]+)" dur="(\d+)ms"/g)].map(([, names = '', ms]) => Number(ms) / names.split(';').length)
+    expect(clocks.sort((a, b) => a - b)).toEqual([50, 100, 200])
+  }
+})
+
+for (const world of ['studio', 'space'] as const) test(`the fullest stage of the ${world} world fits the image limit`, () => {
   const costumes: Costume[] = ['explorer', 'cook', 'detective', 'engineer', 'astronaut', 'pilot', 'dev']
   const crew = (isDone: (i: number) => boolean) => Array.from({ length: MAX_ISLANDS }, (_, i): Actor => ({
     id: `${i}`,
@@ -655,36 +675,34 @@ test('the fullest stage fits the image limit', () => {
   const party = crew(() => true)
   const { overview, spots } = layout(12, 900, 620)
   const was = new Map(actors.map((a, i) => [a.id, spots[(i + 5) % 12] ?? { x: 0, z: 0 }]))
-  for (const world of ['studio', 'space'] as const) {
-    const shot = { world, w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
-    const light = { id: '11', at: T0, from: posesAt(actors, { id: '5', at: 0, from: new Map() }, T0) }
-    const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
-    for (const [motion, svg] of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [actors, party].flatMap(actors => [[motion, scene({ ...shot, actors, motion })], [motion, scene({ ...shot, actors, motion, light, sign })]] as const))) {
-      if (motion === 'far' || motion === 'still') expect(isCheap(svg)).toBe(true)
-      expect(svg.length).toBeLessThan(131_072)
-      // The picture is XML: one stray bracket in its style and the whole stage is gone.
-      expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
-      // A world's own motion that took a name already in use would replace it.
-      const moves = [...svg.matchAll(/@keyframes ([\w-]+)/g)].map(found => found[1])
-      expect(moves).toEqual([...new Set(moves)])
-      expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
-      // Tags close in the order they open, in 3D and flattened.
-      const open: string[] = []
-      for (const [, end, tag = '', alone] of svg.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) if (end) expect(open.pop()).toBe(tag); else if (!alone) open.push(tag)
-      expect(open).toEqual([])
-    }
-    // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
-    const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
-    const flight = scene({ ...shot, camera: { from: overview, to: near, movedAt: T0 } })
-    const scales = [...flight.matchAll(/even\{(?:from\{)?transform:scale\(([\d.]+)\)/g)].map(found => Number(found[1]))
-    expect(scales).toEqual([near, overview].map(({ zoom }) => Math.round(1e4 / zoom) / 1e4))
-    expect(flight).toContain('<g class="even"><g class="chip')
-    // A narrow panel keeps the end of the chain, in names one can read.
-    const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
-    const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
-    expect(said(900)).toEqual(long.map(one => one.name))
-    expect(said(320)).toEqual(['…', 'Write its tests', 'Run its tests'])
+  const shot = { world, w: 900, h: 620, at: T0, actors, maestro: { chip: { icon: 'agent' as const, text: 'delegating' }, ratio: 0.5 }, isLive: true, motion: 'tour' as Motion, openedAt: T0, isCalm: false, camera: { from: overview, to: overview, movedAt: T0 }, was }
+  const light = { id: '11', at: T0, from: posesAt(actors, { id: '5', at: 0, from: new Map() }, T0) }
+  const sign = { line: Array.from({ length: 6 }, () => ({ name: '<Review & adjust "all">'.repeat(3), color: '#E8A33D' })), note: 'Detective' }
+  for (const [motion, svg] of (['tour', 'near', 'far', 'still'] as const).flatMap(motion => [actors, party].flatMap(actors => [[motion, scene({ ...shot, actors, motion })], [motion, scene({ ...shot, actors, motion, light, sign })]] as const))) {
+    if (motion === 'far' || motion === 'still') expect(isCheap(svg)).toBe(true)
+    expect(svg.length).toBeLessThan(131_072)
+    // The picture is XML: one stray bracket in its style and the whole stage is gone.
+    expect(svg.slice(svg.indexOf('<style>') + 7, svg.indexOf('</style>'))).not.toContain('<')
+    // A world's own motion that took a name already in use would replace it.
+    const moves = [...svg.matchAll(/@keyframes ([\w-]+)/g)].map(found => found[1])
+    expect(moves).toEqual([...new Set(moves)])
+    expect(/NaN|undefined|\[object/.test(svg)).toBe(false)
+    // Tags close in the order they open, in 3D and flattened.
+    const open: string[] = []
+    for (const [, end, tag = '', alone] of svg.matchAll(/<(\/?)([\w:]+)[^>]*?(\/?)>/g)) if (end) expect(open.pop()).toBe(tag); else if (!alone) open.push(tag)
+    expect(open).toEqual([])
   }
+  // While the camera moves closer the labels are scaled against it all the way, so they never shrink or swell.
+  const near = closeUp(spots[1] ?? { x: 0, z: 0 }, 900, 620)
+  const flight = scene({ ...shot, camera: { from: overview, to: near, movedAt: T0 } })
+  const scales = [...flight.matchAll(/even\{(?:from\{)?transform:scale\(([\d.]+)\)/g)].map(found => Number(found[1]))
+  expect(scales).toEqual([near, overview].map(({ zoom }) => Math.round(1e4 / zoom) / 1e4))
+  expect(flight).toContain('<g class="even"><g class="chip')
+  // A narrow panel keeps the end of the chain, in names one can read.
+  const long = ['Maestro', 'Check the report', 'Read the gateway', 'Write its tests', 'Run its tests'].map(name => ({ name, color: '#E8A33D' }))
+  const said = (w: number) => [...(scene({ ...shot, w, light, sign: { line: long, note: '' } }).split('class="sign"')[1] ?? '').matchAll(/<text[^>]*>([^<]+)</g)].map(found => found[1])
+  expect(said(900)).toEqual(long.map(one => one.name))
+  expect(said(320)).toEqual(['…', 'Write its tests', 'Run its tests'])
 })
 
 test('a world and a costume are chosen in the pane, seen at once, and kept for every session', async ($, on) => {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3 (2026-12-25)
+
+- Fixed: with the pointer off the stage the agents changed pose only once a second, and what they hold and work at (the baton, the magnifier, the gears, the steam) did not move at all. They now move the same wherever the pointer is, 20 times a second, for less than half of what full motion takes on a 60 Hz screen, and less still on a faster one
+
 ## 1.4.2 (2026-12-23)
 
 - Fixed: with 10 or more agents on stage, the whole panel could go blank for a while as the camera went round: when most of them finished within a few seconds or, in the Space world, while the pointer was on one that others had called. The picture passed the largest size the app takes

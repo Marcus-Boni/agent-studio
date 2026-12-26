@@ -239,3 +239,16 @@ export const pooled = (flat: string): string => {
   for (const [run] of flat.matchAll(RUN)) times.set(run, (times.get(run) ?? 0) + 1)
   return flat.replace(RUN, run => ((times.get(run) ?? 0) > 1 ? `<use href="#${drawings.name(run)}"/>` : run))
 }
+
+const MOVES = /class="(?!shade|ring)/
+// Shapes side by side, none of which moves by itself.
+const STANDS = /(?:<(?!g\b|[^>]*class="(?!shade|ring))[^>]*\/>)+/g
+/**
+ * Drawings that move, written where they are used: a pose does not reach into a copy made by <use>.
+ * Only the groups that move are: the shapes in them stay written once.
+ */
+export const unpooled = (markup: string): string =>
+  markup.replace(/<s:use href="#(k[0-9a-z]+)"\/>/g, (use, name: string) => {
+    const art = drawings.value(name)
+    return MOVES.test(art) ? art.replace(STANDS, run => (run.length > 60 ? `<s:use href="#${drawings.name(run)}"/>` : run)) : use
+  })

@@ -1,6 +1,6 @@
 {
   "name": "agent-studio",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Watch your subagents work on a live 3D stage: real progress, alerts, a timeline and a recap of every job.",
   "author": {
     "name": "Marcus Boni",

@@ -240,7 +240,7 @@ export const SKY: Sky = {
     '<radialGradient id="giant" cx=".3" cy=".25" r=".85"><stop stop-color="#F0B48A"/><stop offset=".45" stop-color="#A8648F"/><stop offset="1" stop-color="#1C1440"/></radialGradient>' +
     '<radialGradient id="mist"><stop stop-color="#7A4FD0" stop-opacity=".34"/><stop offset="1" stop-color="#7A4FD0" stop-opacity="0"/></radialGradient>',
   back: (w, h) =>
-    `<g class="deep" style="--on:1"><ellipse cx="${num(w * 0.16)}" cy="${num(h * 0.3)}" rx="${num(w * 0.42)}" ry="${num(h * 0.34)}" fill="url(#mist)"/>` +
+    `<g class="deep on" style="--on:1"><ellipse cx="${num(w * 0.16)}" cy="${num(h * 0.3)}" rx="${num(w * 0.42)}" ry="${num(h * 0.34)}" fill="url(#mist)"/>` +
     stars(w, h, 90, 11, 'stroke="#8E9AD0" stroke-width="1"') +
     stars(w, h, 24, 21, 'stroke="#fff" stroke-width="1.6" class="blink"') +
     stars(w, h, 16, 31, 'stroke="#FFE9C2" stroke-width="2.1" class="blink b1"') +
